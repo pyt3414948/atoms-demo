@@ -1,0 +1,6 @@
+{
+  "name": "atlas-crm-cloudflare-worker",
+  "private": true,
+  "type": "module",
+  "description": "Atlas CRM on Cloudflare Workers (source only; no npm dependencies)."
+}

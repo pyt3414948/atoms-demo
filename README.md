@@ -246,6 +246,21 @@ DEPLOY.md                              # 手动部署与环境变量说明
 
 > 部署使用的是生成时的已发布快照；`render/atlas-crm/` 与 `render.yaml` 中不包含任何 Turso 或 Render 凭证。
 
+### 11. 国内访问：腾讯云 CloudBase HTTP 云函数（`cloudbase/atlas-crm/`）
+
+针对 Render 免费计划需绑卡、Vercel 对 +86 注册受限的问题，仓库为同一份 **Atlas CRM** 增加了 **腾讯云 CloudBase（免费体验版，¥0）** 适配包：
+
+- **实现**：`cloudbase/atlas-crm/server.py` 只用 Python 标准库，同一个进程提供已发布静态站点与 `/api/atoms?p=…` 云运行时；`scf_bootstrap` 使用绝对路径 `/var/lang/python311/bin/python3.11` 启动并监听 `0.0.0.0:9000`。业务数据仍全部保存在真实 Turso，`TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` 只放在云函数环境变量里。
+- **构建**：`py -3.11 cloudbase/atlas-crm/build.py` 生成 `cloudbase/atlas-crm/dist/atlas-crm-cloudbase.zip`（约 44 KB，zip 根目录直接是 `scf_bootstrap` 与 `server.py`；`scf_bootstrap` 在 zip 内权限 `0755`、LF 行尾，`build.py` 会扫描并拒绝打包任何本地凭证）。`dist/` 为构建产物，已被 `.gitignore` 忽略。
+- **部署步骤（Windows 推荐控制台上传，无需 Node.js）**：注册腾讯云并完成实名认证 → 按官方指引（微信公众号「腾讯云开发 CloudBase」发送「领取兑换码」等，以控制台为准）领取一次性免费体验版兑换码并创建环境 → CloudBase 控制台新建 HTTP 云函数，运行环境选 **Python 3.11**，上传 `dist/atlas-crm-cloudbase.zip` → 在函数环境变量中配置 `TURSO_DATABASE_URL`、`TURSO_AUTH_TOKEN` → 开启公网 HTTP 访问（路径 `/`，免鉴权）→ 打开控制台给出的默认地址，访问 `/healthz` 应返回 `runtime: "cloudbase"`、`database: "turso"`。Linux / macOS / WSL 也可用 `cloudbase/atlas-crm/deploy.py` 通过 CloudBase CLI 部署（Windows 原生 CLI 会丢失 `scf_bootstrap` 可执行位，脚本会拒绝）。完整步骤见 `cloudbase/atlas-crm/README.md`。
+- **本地验证（已通过，非云端部署）**：在本机 `127.0.0.1:8792` 运行构建出的函数目录并连接真实 Turso：Node 冒烟测试 99 项全过（结束后清空自己创建的所有数据）；无头 Edge 浏览器端到端 13 项全过（注册、自动生成 4 条示例线索、弹窗新建线索、刷新后会话与线索仍在、编辑阶段为「已成交」、退出登录、零控制台错误）。
+- **免费体验版边界（以控制台实际显示为准）**：¥0 但需实名认证；约 3,000 资源点/月、约 6 个月有效期（到期前在窗口内手动续费，限时续期活动与截止时间以控制台为准）；函数固定 256 MB 内存、3 秒超时；默认 `*.app.tcloudbase.com` 域名在浏览器直接访问时可能先显示访问提示中间页并可能限流，官方定位为开发 / 测试用途，自定义域名需付费；云函数在国内而 Turso 在东京，跨境往返延迟是否满足 3 秒超时必须在真实部署后实测；对象存储仍不可用（501）、支付为模拟。
+- **尚未真正部署到 CloudBase 云端**（缺少你的腾讯云账号与环境），因此云端默认域名提示页、3 秒超时、资源点扣减与续期入口均未实测，不会预先声称通过。
+
+### 12. Cloudflare Workers 免卡备用部署（`cloudflare/atlas-crm/`）
+
+另一个无需信用卡的备用版本：`cloudflare/atlas-crm/` 把同一套 Atlas CRM 运行时移植为单文件 Worker `dist/worker.js`（内嵌静态页面，纯 JS + WebCrypto 实现认证、集合 CRUD、事件、API Key 与模拟支付），同样连接真实 Turso。本地 Node 冒烟测试 98 项全过（连接真实 Turso，结束后清空数据）；国内访问速度较慢，因此作为备用。部署脚本（Cloudflare REST API 或 Wrangler）与限制说明见 `cloudflare/atlas-crm/README.md`。**尚未部署到 Cloudflare 云端**。
+
 ## 真实 LLM 多阶段流水线
 
 一次真实的 LLM 构建 / 修改会按下面的顺序调用模型（全部走同一份已配置的 OpenAI 兼容接口）：
@@ -295,6 +310,8 @@ atoms-demo/
 ├─ start.bat / start.sh      # 一键启动脚本
 ├─ render.yaml               # Render Blueprint（Atlas CRM 备用部署：free / singapore / render/atlas-crm）
 ├─ render/atlas-crm/         # Render 可部署版 Atlas CRM（零依赖 server.py + 静态页 + /api/atoms 运行时）
+├─ cloudbase/atlas-crm/      # 腾讯云 CloudBase HTTP 云函数版（server.py + scf_bootstrap + build.py + deploy.py + test-smoke.mjs）
+├─ cloudflare/atlas-crm/     # Cloudflare Workers 免卡备用版（src/worker.js + build.py + deploy.py + test-smoke.mjs）
 ├─ app/
 │  ├─ catalog.py             # 7 套模板元数据、落地页内容包、主题/品牌提取、模板渲染与演示分类
 │  ├─ team.py                # 8 位专家定义、演示计划/研究/PRD/架构/增长方案与计划规范化

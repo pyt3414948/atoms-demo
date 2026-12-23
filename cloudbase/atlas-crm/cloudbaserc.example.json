@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.cloudbase.net/cli/cloudbaserc.schema.json",
+  "envId": "REPLACE_WITH_YOUR_CLOUDBASE_ENV_ID",
+  "functionRoot": "./dist",
+  "functions": [
+    {
+      "name": "atlas-crm",
+      "description": "Atlas CRM static site + Atoms Cloud runtime (Turso)",
+      "type": "HTTP",
+      "dir": "./dist/atlas-crm",
+      "runtime": "Python3.11",
+      "timeout": 3,
+      "memorySize": 256,
+      "installDependency": false,
+      "public": true,
+      "gatewayPath": "/",
+      "envVariables": {
+        "TURSO_DATABASE_URL": "REPLACE_WITH_YOUR_TURSO_DATABASE_URL",
+        "TURSO_AUTH_TOKEN": "REPLACE_WITH_YOUR_TURSO_AUTH_TOKEN"
+      }
+    }
+  ]
+}

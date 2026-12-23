@@ -1,0 +1,13 @@
+# Atlas CRM on Cloudflare Workers (optional Wrangler config).
+# `python build.py` produces dist/worker.js; either deploy with
+#   npx wrangler deploy
+# or run `python deploy.py` (REST API, no Node.js required).
+name = "atlas-crm-pyt3414948"
+main = "dist/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# Secrets (set with `npx wrangler secret put TURSO_DATABASE_URL` etc.):
+#   TURSO_DATABASE_URL
+#   TURSO_AUTH_TOKEN

@@ -3,12 +3,19 @@ data/
 
 # Local deployment credentials (never commit)
 .secrets/
+.dev.vars*
+.env*
 
 # Python
 __pycache__/
 *.py[cod]
 .venv/
 *.log
+
+# Local build / tool caches (generated artifacts)
+.wrangler/
+cloudflare/atlas-crm/dist/
+cloudbase/atlas-crm/dist/
 
 # Editor / OS
 .DS_Store
