@@ -1,0 +1,17 @@
+# Runtime data (contains local LLM settings + API keys and generated projects)
+data/
+
+# Local deployment credentials (never commit)
+.secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.log
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

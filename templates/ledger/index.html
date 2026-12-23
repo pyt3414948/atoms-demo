@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="{{BRAND}} — 清爽的个人记账本">
+  <title>{{PAGE_TITLE}}</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="{{BRAND}} 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a2 2 0 012 2v14H7a2 2 0 01-2-2V4z"/><path d="M5 4v12h13"/><path d="M9 9h6M9 13h4"/></svg>
+        </span>
+        <span class="brand-text">
+          <strong>{{BRAND}}</strong>
+          <small>清爽的个人记账本</small>
+        </span>
+      </a>
+      <div class="topbar-right">
+        <label class="month-picker" for="monthPicker">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>
+          <input type="month" id="monthPicker" aria-label="选择月份">
+        </label>
+        <button class="btn btn-primary" id="addTxTop" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>记一笔</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <section class="summary-grid" aria-label="本月收支概览">
+        <article class="balance-card">
+          <div class="balance-glow" aria-hidden="true"></div>
+          <div class="balance-top">
+            <span class="balance-label">本月结余</span>
+            <span class="balance-month" id="balanceMonth">—</span>
+          </div>
+          <strong class="balance-value" id="balanceValue">¥0</strong>
+          <p class="balance-foot" id="balanceFoot">收入 ¥0 − 支出 ¥0</p>
+        </article>
+        <article class="mini-card">
+          <div class="mini-top">
+            <span class="mini-label">本月收入</span>
+            <span class="mini-icon mini-icon-income" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+            </span>
+          </div>
+          <strong class="mini-value" id="incomeValue">¥0</strong>
+          <p class="mini-note" id="incomeNote">共 0 笔收入</p>
+        </article>
+        <article class="mini-card">
+          <div class="mini-top">
+            <span class="mini-label">本月支出</span>
+            <span class="mini-icon mini-icon-expense" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            </span>
+          </div>
+          <strong class="mini-value" id="expenseValue">¥0</strong>
+          <p class="mini-note" id="expenseNote">共 0 笔支出</p>
+        </article>
+      </section>
+
+      <section class="content-grid">
+        <div class="panel transactions-panel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">流水明细</p>
+              <h2>最近的收支</h2>
+            </div>
+            <div class="type-tabs" role="tablist" aria-label="按类型筛选">
+              <button class="type-tab is-active" type="button" data-filter="all" role="tab" aria-selected="true">全部</button>
+              <button class="type-tab" type="button" data-filter="expense" role="tab" aria-selected="false">支出</button>
+              <button class="type-tab" type="button" data-filter="income" role="tab" aria-selected="false">收入</button>
+            </div>
+          </div>
+          <div class="list-toolbar">
+            <span class="list-count" id="listCount">共 0 笔记录</span>
+            <label class="category-select" for="categoryFilter">
+              <span>分类</span>
+              <select id="categoryFilter" aria-label="按分类筛选"></select>
+            </label>
+          </div>
+          <ul class="tx-list" id="txList"></ul>
+        </div>
+
+        <aside class="side-col">
+          <section class="panel budget-panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">本月预算</p>
+                <h2>花得刚刚好</h2>
+              </div>
+              <button class="text-btn" id="editBudget" type="button">调整预算</button>
+            </div>
+            <div class="budget-numbers">
+              <strong id="budgetRemaining">¥0</strong>
+              <span id="budgetCaption">还可以花</span>
+            </div>
+            <div class="budget-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="budgetBar">
+              <div class="budget-fill" id="budgetFill"></div>
+            </div>
+            <div class="budget-meta">
+              <span>已用 <b id="budgetUsed">¥0</b></span>
+              <span>预算 <b id="budgetTotal">¥0</b></span>
+            </div>
+            <p class="budget-tip" id="budgetTip"></p>
+          </section>
+
+          <section class="panel breakdown-panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">支出构成</p>
+                <h2>钱都花在哪儿了</h2>
+              </div>
+            </div>
+            <div class="donut-wrap">
+              <div class="donut" id="donut" role="img" aria-label="本月支出分类占比">
+                <div class="donut-center">
+                  <span>总支出</span>
+                  <strong id="donutTotal">¥0</strong>
+                </div>
+              </div>
+              <ul class="legend" id="legend"></ul>
+            </div>
+          </section>
+        </aside>
+      </section>
+    </main>
+
+    <footer class="page-footer">
+      <span>所有账目仅保存在这台设备的浏览器里 · 不会上传到任何服务器</span>
+      <button class="text-btn" id="resetLedger" type="button">恢复示例数据</button>
+    </footer>
+  </div>
+
+  <!-- 记一笔 -->
+  <div class="modal-backdrop" id="txModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="txModalTitle">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">保持记录，就是掌控的开始</p>
+          <h2 id="txModalTitle">记一笔</h2>
+        </div>
+        <button class="icon-btn" type="button" id="txModalClose" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <form id="txForm" novalidate>
+        <div class="type-switch" role="group" aria-label="收支类型">
+          <button type="button" class="type-option is-active" data-type="expense">支出</button>
+          <button type="button" class="type-option" data-type="income">收入</button>
+        </div>
+        <div class="field amount-field">
+          <label for="txAmount">金额</label>
+          <div class="amount-input-wrap">
+            <span>¥</span>
+            <input id="txAmount" name="amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required>
+          </div>
+          <p class="field-error" id="amountError" hidden>请输入大于 0 的金额</p>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="txCategory">分类</label>
+            <select id="txCategory" name="category"></select>
+          </div>
+          <div class="field">
+            <label for="txDate">日期</label>
+            <input id="txDate" name="date" type="date" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="txNote">备注</label>
+          <input id="txNote" name="note" type="text" maxlength="40" placeholder="例如：午餐 · 轻食沙拉（可选）">
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" type="button" id="txCancel">取消</button>
+          <button class="btn btn-primary" type="submit">保存这笔记录</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 调整预算 -->
+  <div class="modal-backdrop" id="budgetModal" hidden>
+    <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="budgetModalTitle">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">量入为出</p>
+          <h2 id="budgetModalTitle">调整本月预算</h2>
+        </div>
+        <button class="icon-btn" type="button" id="budgetModalClose" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <form id="budgetForm" novalidate>
+        <div class="field amount-field">
+          <label for="budgetInput">每月预算金额</label>
+          <div class="amount-input-wrap">
+            <span>¥</span>
+            <input id="budgetInput" type="number" inputmode="decimal" min="1" step="100" required>
+          </div>
+          <p class="field-error" id="budgetError" hidden>请输入大于 0 的预算金额</p>
+        </div>
+        <p class="form-hint">预算会用于计算本月剩余可用金额与支出进度。</p>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" type="button" id="budgetCancel">取消</button>
+          <button class="btn btn-primary" type="submit">保存预算</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

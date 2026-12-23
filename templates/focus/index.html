@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="{{BRAND}} — 番茄专注钟">
+  <title>{{PAGE_TITLE}}</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="{{BRAND}} 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2.5h6"/><path d="M12 2.5V5"/></svg>
+        </span>
+        <span class="brand-text">
+          <strong>{{BRAND}}</strong>
+          <small>一次只做好一件事</small>
+        </span>
+      </a>
+      <div class="top-right">
+        <span class="today-chip" id="todayLabel"></span>
+        <button class="sound-toggle" id="soundToggle" type="button" aria-pressed="false">
+          <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span id="soundLabel">白噪音：关</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="timer-stage" aria-label="番茄计时器">
+        <div class="mode-tabs" role="tablist" aria-label="计时模式">
+          <button class="mode-btn is-active" type="button" role="tab" aria-selected="true" data-mode="focus">专注 25</button>
+          <button class="mode-btn" type="button" role="tab" aria-selected="false" data-mode="short">短休 5</button>
+          <button class="mode-btn" type="button" role="tab" aria-selected="false" data-mode="long">长休 15</button>
+        </div>
+
+        <div class="timer-wrap" id="timerWrap">
+          <svg class="ring" viewBox="0 0 320 320" aria-hidden="true">
+            <circle class="ring-track" cx="160" cy="160" r="140"></circle>
+            <circle class="ring-progress" id="ringProgress" cx="160" cy="160" r="140"></circle>
+          </svg>
+          <div class="timer-center">
+            <p class="timer-state" id="timerState">准备开始</p>
+            <div class="timer-display" id="timerDisplay" aria-live="polite">25:00</div>
+            <p class="timer-sub" id="timerSub">第 1 个专注时段</p>
+          </div>
+        </div>
+
+        <div class="timer-actions">
+          <button class="btn btn-round" id="resetBtn" type="button" aria-label="重置计时" title="重置计时">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 108-8 8.2 8.2 0 00-5.8 2.4L4 8.5"/><path d="M4 4v4.5h4.5"/></svg>
+          </button>
+          <button class="btn btn-primary btn-main" id="startBtn" type="button"><span id="startLabel">开始专注</span></button>
+          <button class="btn btn-round" id="skipBtn" type="button" aria-label="跳到下一阶段" title="跳到下一阶段">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+        <p class="hint">按 <kbd>空格</kbd> 开始或暂停 · 每完成 4 个专注时段进入长休息</p>
+      </section>
+
+      <aside class="side-panel">
+        <section class="card task-panel">
+          <div class="card-head">
+            <div>
+              <p class="eyebrow">此刻只做一件事</p>
+              <h2>今日专注任务</h2>
+            </div>
+            <span class="pill" id="taskCount">0/0</span>
+          </div>
+          <form class="task-form" id="taskForm" autocomplete="off">
+            <input id="taskInput" type="text" maxlength="60" placeholder="添加今天要完成的任务…" aria-label="新的专注任务">
+            <button type="submit" aria-label="添加任务">+</button>
+          </form>
+          <ul class="task-list" id="taskList"></ul>
+        </section>
+
+        <section class="card stats-panel">
+          <div class="card-head">
+            <div>
+              <p class="eyebrow">今天的节奏</p>
+              <h2>专注记录</h2>
+            </div>
+            <button class="text-btn" id="clearStats" type="button">重置记录</button>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span>完成番茄</span>
+              <strong id="statSessions">0</strong>
+            </div>
+            <div class="stat-box">
+              <span>专注时长</span>
+              <strong><span id="statMinutes">0</span><small>分钟</small></strong>
+            </div>
+            <div class="stat-box">
+              <span>完成任务</span>
+              <strong id="statTasks">0</strong>
+            </div>
+          </div>
+          <div class="week-head">
+            <span>最近 7 天专注时长（分钟）</span>
+            <span class="week-total" id="weekTotal">本周 0 分钟</span>
+          </div>
+          <div class="week-chart" id="weekChart" aria-label="最近七天专注时长柱状图"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

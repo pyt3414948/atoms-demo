@@ -1,0 +1,156 @@
+/* API client for the Atoms Demo backend */
+
+export class ApiError extends Error {
+  constructor(message, code = "error", status = 0) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+async function request(path, options = {}) {
+  const { method = "GET", body, signal } = options;
+  const init = { method, signal, headers: { Accept: "application/json" } };
+  if (body !== undefined) {
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  let response;
+  try {
+    response = await fetch(path, init);
+  } catch (error) {
+    if (error && error.name === "AbortError") throw error;
+    throw new ApiError("无法连接到 Atoms Demo 服务，请确认本地服务仍在运行。", "network", 0);
+  }
+  let data = null;
+  const text = await response.text();
+  if (text) {
+    try { data = JSON.parse(text); } catch (error) { data = null; }
+  }
+  if (!response.ok) {
+    const err = data && data.error ? data.error : {};
+    throw new ApiError(err.message || `请求失败（HTTP ${response.status}）`, err.code || "http_error", response.status);
+  }
+  return data || {};
+}
+
+export const api = {
+  bootstrap: () => request("/api/bootstrap"),
+  settings: () => request("/api/settings"),
+  saveSettings: (payload) => request("/api/settings", { method: "PUT", body: payload }),
+  testSettings: (draft) => request("/api/settings/test", { method: "POST", body: { draft } }),
+  templates: () => request("/api/templates"),
+  projects: () => request("/api/projects"),
+  project: (id) => request(`/api/projects/${encodeURIComponent(id)}`),
+  createProject: (template) => request("/api/projects", { method: "POST", body: { template } }),
+  deleteProject: (id) => request(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  renameProject: (id, title) => request(`/api/projects/${encodeURIComponent(id)}/rename`, { method: "POST", body: { title } }),
+  restoreProject: (id, version) => request(`/api/projects/${encodeURIComponent(id)}/restore`, { method: "POST", body: { version } }),
+  cancelRun: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }),
+  cancelProject: (id) => request(`/api/projects/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  publishCheck: (id, slug) => request(`/api/projects/${encodeURIComponent(id)}/publish/check`, { method: "POST", body: { slug } }),
+  publishProject: (id, slug, force = false) => request(`/api/projects/${encodeURIComponent(id)}/publish`, { method: "POST", body: { slug, force } }),
+  publishHistory: (id) => request(`/api/projects/${encodeURIComponent(id)}/publish/history`),
+  rollbackPublish: (id, version) => request(`/api/projects/${encodeURIComponent(id)}/publish/rollback`, { method: "POST", body: { version } }),
+  pausePublish: (id) => request(`/api/projects/${encodeURIComponent(id)}/publish/pause`, { method: "POST" }),
+  resumePublish: (id) => request(`/api/projects/${encodeURIComponent(id)}/publish/resume`, { method: "POST" }),
+  unpublishProject: (id) => request(`/api/projects/${encodeURIComponent(id)}/publish/unpublish`, { method: "POST" }),
+  exportUrl: (id) => `/api/projects/${encodeURIComponent(id)}/export`,
+  previewUrl: (id, version) => `/preview/${encodeURIComponent(id)}/index.html?v=${encodeURIComponent(version)}`,
+  liveUrl: (slug) => `/p/${encodeURIComponent(slug)}/`,
+  deployStatus: (id) => request(`/api/projects/${encodeURIComponent(id)}/deploy`),
+  deployVercel: (id, payload = {}) => request(`/api/projects/${encodeURIComponent(id)}/deploy/vercel`, { method: "POST", body: payload }),
+  refreshVercel: (id) => request(`/api/projects/${encodeURIComponent(id)}/deploy/vercel/status`),
+  testVercel: (draft = {}) => request("/api/integrations/vercel/test", { method: "POST", body: draft }),
+  saveTurso: (id, payload) => request(`/api/projects/${encodeURIComponent(id)}/deploy/turso`, { method: "PUT", body: payload }),
+  testTurso: (id, draft = {}) => request(`/api/projects/${encodeURIComponent(id)}/deploy/turso/test`, { method: "POST", body: draft }),
+  syncTurso: (id) => request(`/api/projects/${encodeURIComponent(id)}/deploy/turso/sync`, { method: "POST", body: {} }),
+  setTursoMode: (id, mode) => request(`/api/projects/${encodeURIComponent(id)}/deploy/turso/mode`, { method: "POST", body: { mode } }),
+  clearTurso: (id) => request(`/api/projects/${encodeURIComponent(id)}/deploy/turso`, { method: "DELETE" })
+};
+
+/**
+ * POST a prompt to a streaming (SSE over fetch) generation endpoint.
+ * Events are dispatched to `onEvent(eventName, data)`. Network errors and
+ * non-2xx responses are normalised into an "error" event.
+ */
+export async function streamGeneration(path, payload, { onEvent, signal }) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(payload),
+      signal
+    });
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      onEvent("aborted", {});
+      return;
+    }
+    onEvent("error", { message: "无法连接到生成服务，请检查本地服务是否在运行。", code: "network" });
+    return;
+  }
+
+  if (!response.ok) {
+    let message = `生成请求失败（HTTP ${response.status}）`;
+    let code = "http_error";
+    try {
+      const data = await response.json();
+      if (data && data.error) {
+        message = data.error.message || message;
+        code = data.error.code || code;
+      }
+    } catch (error) { /* keep default */ }
+    onEvent("error", { message, code });
+    return;
+  }
+
+  if (!response.body) {
+    onEvent("error", { message: "当前浏览器不支持流式响应，请更换现代浏览器。", code: "stream_unsupported" });
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  function dispatchBlock(block) {
+    const lines = block.split("\n");
+    let eventName = "message";
+    const dataLines = [];
+    for (const line of lines) {
+      if (line.startsWith("event:")) eventName = line.slice(6).trim();
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+    }
+    if (!dataLines.length) return;
+    let data = {};
+    try { data = JSON.parse(dataLines.join("\n")); } catch (error) { data = { raw: dataLines.join("\n") }; }
+    onEvent(eventName, data);
+  }
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary !== -1) {
+        const block = buffer.slice(0, boundary).trim();
+        buffer = buffer.slice(boundary + 2);
+        if (block) dispatchBlock(block);
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+    buffer += decoder.decode();
+    const tail = buffer.trim();
+    if (tail) dispatchBlock(tail);
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      onEvent("aborted", {});
+      return;
+    }
+    onEvent("error", { message: "与生成服务的连接中断了，请重试。", code: "stream_interrupted" });
+  }
+}

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="{{PAGE_TITLE}}">
+  <meta name="theme-color" content="#111114">
+  <title>{{PAGE_TITLE}}</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="nav-shell">
+      <a class="brand" href="#top" aria-label="{{BRAND}} 首页">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">{{BRAND}}</span>
+      </a>
+      <nav class="nav-links" id="navLinks" aria-label="主导航">
+        <a href="#features">我们的不同</a>
+        <a href="#showcase">精选内容</a>
+        <a href="#story">用户口碑</a>
+        <a href="#faq">常见问题</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost nav-contact" href="#contact">联系我们</a>
+        <a class="btn btn-dark nav-cta" href="#showcase">{{CTA_PRIMARY}}</a>
+        <button class="menu-toggle" id="menuToggle" type="button" aria-label="打开菜单" aria-expanded="false" aria-controls="navLinks">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow hero-eyebrow"><span class="pulse-dot" aria-hidden="true"></span>{{HERO_BADGE}}</p>
+          <h1>{{HERO_TITLE}}</h1>
+          <p class="hero-desc">{{HERO_DESC}}</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="#showcase">{{CTA_PRIMARY}} <span aria-hidden="true">→</span></a>
+            <a class="btn btn-plain btn-lg" href="#features">{{CTA_SECONDARY}}</a>
+          </div>
+          <div class="hero-stats">
+            {{STATS_HTML}}
+          </div>
+        </div>
+
+        <div class="hero-art" aria-label="{{BRAND}} 品牌主视觉">
+          <div class="art-grid" aria-hidden="true"></div>
+          <div class="art-ring art-ring-one" aria-hidden="true"></div>
+          <div class="art-ring art-ring-two" aria-hidden="true"></div>
+          <div class="art-orb" aria-hidden="true"></div>
+          <div class="floating-tag tag-top">
+            <span class="tag-star" aria-hidden="true">★</span>
+            <span>本季新品 · 4.9 分好评</span>
+          </div>
+          <div class="visual-card">
+            <div class="visual-emoji" aria-hidden="true">{{VISUAL_EMOJI}}</div>
+            <p class="visual-kicker">{{TAGLINE}}</p>
+            <h2 class="visual-title">{{VISUAL_TITLE}}</h2>
+            <p class="visual-note">{{VISUAL_NOTE}}</p>
+            <div class="visual-foot">
+              <span class="avatar-stack" aria-hidden="true"><i>林</i><i>周</i><i>苏</i></span>
+              <span>被 12,000+ 人喜欢</span>
+            </div>
+          </div>
+          <div class="floating-tag tag-bottom">
+            <span class="tag-icon" aria-hidden="true">✦</span>
+            <span>现在下单 · 48h 内发出</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="marquee" aria-hidden="true">
+        <div class="marquee-track">
+          <span>独立设计</span><i>✦</i><span>小批量制作</span><i>✦</i><span>可持续包装</span><i>✦</i><span>48 小时发货</span><i>✦</i><span>用心售后</span><i>✦</i>
+          <span>独立设计</span><i>✦</i><span>小批量制作</span><i>✦</i><span>可持续包装</span><i>✦</i><span>48 小时发货</span><i>✦</i><span>用心售后</span><i>✦</i>
+        </div>
+      </div>
+    </section>
+
+    <section class="section features" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">{{FEATURES_BADGE}}</p>
+          <h2>{{FEATURES_TITLE}}</h2>
+          <p class="section-desc">{{FEATURES_DESC}}</p>
+        </div>
+        <div class="features-grid">
+          {{FEATURES_HTML}}
+        </div>
+      </div>
+    </section>
+
+    <section class="showcase-wrap" id="showcase">
+      <div class="showcase">
+        <div class="container">
+          <div class="section-head section-head-center reveal">
+            <p class="eyebrow eyebrow-light">{{SHOWCASE_BADGE}}</p>
+            <h2>{{SHOWCASE_TITLE}}</h2>
+            <p class="section-desc">{{SHOWCASE_DESC}}</p>
+          </div>
+          <div class="offer-grid">
+            {{ITEMS_HTML}}
+          </div>
+          <p class="showcase-foot reveal">不知道选哪个？<a href="#contact">和我们聊聊</a>，我们会根据你的需要给出建议。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section story" id="story">
+      <div class="container story-grid">
+        <div class="story-label reveal">
+          <p class="eyebrow">用户口碑</p>
+          <div class="quote-mark" aria-hidden="true">“</div>
+          <p class="story-note">真实的声音，比任何广告都更有说服力。</p>
+        </div>
+        <figure class="story-quote reveal">
+          <blockquote>{{QUOTE}}</blockquote>
+          <figcaption>
+            <span class="story-avatar" aria-hidden="true">{{QUOTE_AUTHOR}}</span>
+            <span class="story-meta">
+              <strong>{{QUOTE_AUTHOR}}</strong>
+              <small>{{QUOTE_ROLE}}</small>
+            </span>
+            <span class="story-stars" aria-label="五星好评">★★★★★</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section faq" id="faq">
+      <div class="container faq-inner">
+        <div class="section-head section-head-center reveal">
+          <p class="eyebrow">常见问题</p>
+          <h2>你可能还想知道。</h2>
+        </div>
+        <div class="faq-list reveal">
+          <details open>
+            <summary>如何预订或购买？<span class="faq-icon" aria-hidden="true"></span></summary>
+            <p>浏览上方精选内容，点击感兴趣的项目按钮即可完成意向登记（本页面为演示，不会产生真实扣款）。线下到店或联系客服后，我们会为你确认具体细节。</p>
+          </details>
+          <details>
+            <summary>可以按我的需求定制吗？<span class="faq-icon" aria-hidden="true"></span></summary>
+            <p>当然可以。无论是礼赠、团队采购还是个性化内容，都可以通过页面底部的按钮联系我们，说明你的想法、数量与时间，我们会尽快给出方案。</p>
+          </details>
+          <details>
+            <summary>多久可以收到或得到回复？<span class="faq-icon" aria-hidden="true"></span></summary>
+            <p>大部分内容会在 48 小时内安排发出；定制类需求通常会在 24 小时内回复确认，具体时间以沟通结果为准。</p>
+          </details>
+          <details>
+            <summary>如果收到后不满意怎么办？<span class="faq-icon" aria-hidden="true"></span></summary>
+            <p>我们希望你每一次体验都安心。非定制类内容支持签收后 7 天内无理由退换（保持完好即可）；定制类内容我们会提前确认细节，并在交付前与你再次核对。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section cta-section" id="contact">
+      <div class="container">
+        <div class="cta-card reveal">
+          <div class="cta-glow" aria-hidden="true"></div>
+          <p class="eyebrow eyebrow-light">开始一段新的体验</p>
+          <h2>{{CTA_TITLE}}</h2>
+          <p>{{CTA_DESC}}</p>
+          <div class="cta-actions">
+            <button class="btn btn-accent btn-lg" type="button" data-toast="{{CTA_BUTTON}} · 已收到你的意向（演示）">{{CTA_BUTTON}} <span aria-hidden="true">→</span></button>
+            <a class="btn btn-outline-light btn-lg" href="#showcase">再看看精选</a>
+          </div>
+          <p class="cta-small">无需等待 · 随时可以改变主意 · 我们不会发送垃圾信息</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="#top">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-name">{{BRAND}}</span>
+          </a>
+          <p>{{FOOTER_DESC}}</p>
+        </div>
+        <div class="footer-col">
+          <h3>探索</h3>
+          <a href="#features">我们的不同</a>
+          <a href="#showcase">精选内容</a>
+          <a href="#story">用户口碑</a>
+        </div>
+        <div class="footer-col">
+          <h3>支持</h3>
+          <a href="#faq">常见问题</a>
+          <a href="#contact">联系我们</a>
+          <a href="#top">回到顶部</a>
+        </div>
+        <div class="footer-col footer-newsletter">
+          <h3>保持联系</h3>
+          <p>留下邮箱，第一时间收到新品与活动消息（演示功能）。</p>
+          <form class="newsletter-form" id="newsletterForm">
+            <label class="sr-only" for="newsletterEmail">邮箱地址</label>
+            <input id="newsletterEmail" name="email" type="email" placeholder="you@example.com" required>
+            <button type="submit" aria-label="订阅">→</button>
+          </form>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© {{YEAR}} {{BRAND}}. 保留所有权利。</span>
+        <span>用 <a href="#top">Atoms Demo</a> 构建 · 本页面为演示站点</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

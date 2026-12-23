@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="{{BRAND}} — 拖拽式任务看板">
+  <title>{{PAGE_TITLE}}</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="{{BRAND}} 首页">
+        <span class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><path d="M14 17h6M17 14v6"/></svg>
+        </span>
+        <span class="brand-text">
+          <strong>{{BRAND}}</strong>
+          <small>让每件事都有着落</small>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <label class="search-box" for="searchInput">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="searchInput" type="search" placeholder="搜索任务…" autocomplete="off">
+        </label>
+        <button class="btn btn-primary" id="addTaskTop" type="button">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>新建任务</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="hero-row">
+        <div class="hero-copy">
+          <p class="mini-label">今日工作台</p>
+          <h1 id="greeting">今天也要从容一点。</h1>
+          <p class="sub">拖动卡片即可更新进度，所有改动都会自动保存在这台设备上。</p>
+        </div>
+        <div class="stats-row" aria-label="任务统计">
+          <div class="stat-card">
+            <span>全部任务</span>
+            <strong id="statTotal">0</strong>
+          </div>
+          <div class="stat-card">
+            <span>进行中</span>
+            <strong id="statDoing">0</strong>
+          </div>
+          <div class="stat-card stat-accent">
+            <span>完成率</span>
+            <strong id="statRate">0%</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="board" id="board" aria-label="任务看板">
+        <div class="column" data-status="todo">
+          <header class="column-head">
+            <div class="column-title"><span class="dot dot-todo" aria-hidden="true"></span><h2>待处理</h2><span class="count" id="countTodo">0</span></div>
+            <button class="icon-btn quick-add" type="button" data-add="todo" aria-label="在待处理中添加任务">+</button>
+          </header>
+          <div class="task-list" data-list="todo"></div>
+          <button class="quick-add-bar" type="button" data-add="todo"><span aria-hidden="true">+</span> 添加任务</button>
+        </div>
+
+        <div class="column" data-status="doing">
+          <header class="column-head">
+            <div class="column-title"><span class="dot dot-doing" aria-hidden="true"></span><h2>进行中</h2><span class="count" id="countDoing">0</span></div>
+            <button class="icon-btn quick-add" type="button" data-add="doing" aria-label="在进行中添加任务">+</button>
+          </header>
+          <div class="task-list" data-list="doing"></div>
+          <button class="quick-add-bar" type="button" data-add="doing"><span aria-hidden="true">+</span> 添加任务</button>
+        </div>
+
+        <div class="column" data-status="done">
+          <header class="column-head">
+            <div class="column-title"><span class="dot dot-done" aria-hidden="true"></span><h2>已完成</h2><span class="count" id="countDone">0</span></div>
+            <button class="icon-btn quick-add" type="button" data-add="done" aria-label="在已完成中添加任务">+</button>
+          </header>
+          <div class="task-list" data-list="done"></div>
+          <button class="quick-add-bar" type="button" data-add="done"><span aria-hidden="true">+</span> 添加任务</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>数据仅保存在当前浏览器 · 清除浏览器数据会重置看板</span>
+      <button id="resetBoard" type="button" class="link-btn">恢复示例任务</button>
+    </footer>
+  </div>
+
+  <div class="modal-backdrop" id="taskModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div>
+          <p class="mini-label">任务详情</p>
+          <h2 id="modalTitle">新建任务</h2>
+        </div>
+        <button class="icon-btn" type="button" id="modalClose" aria-label="关闭弹窗">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <form id="taskForm" novalidate>
+        <input type="hidden" id="taskId">
+        <div class="field">
+          <label for="taskTitle">任务标题 <span>*</span></label>
+          <input id="taskTitle" name="title" type="text" maxlength="60" placeholder="例如：完成首页视觉稿" required>
+          <p class="field-error" id="titleError" hidden>请填写任务标题</p>
+        </div>
+        <div class="field">
+          <label for="taskDesc">补充说明</label>
+          <textarea id="taskDesc" name="desc" rows="2" maxlength="160" placeholder="补充一些细节，方便之后快速回忆（可选）"></textarea>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="taskStatus">所在阶段</label>
+            <select id="taskStatus" name="status">
+              <option value="todo">待处理</option>
+              <option value="doing">进行中</option>
+              <option value="done">已完成</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="taskDue">截止时间</label>
+            <input id="taskDue" name="due" type="text" maxlength="24" placeholder="例如：今天 17:00">
+          </div>
+        </div>
+        <fieldset class="field priority-field">
+          <legend>优先级</legend>
+          <div class="priority-options">
+            <label><input type="radio" name="priority" value="low"><span>低</span></label>
+            <label><input type="radio" name="priority" value="medium" checked><span>中</span></label>
+            <label><input type="radio" name="priority" value="high"><span>高</span></label>
+          </div>
+        </fieldset>
+        <div class="modal-foot">
+          <button class="btn btn-danger-ghost" type="button" id="deleteTask" hidden>删除任务</button>
+          <div class="modal-foot-right">
+            <button class="btn btn-ghost" type="button" id="cancelTask">取消</button>
+            <button class="btn btn-primary" type="submit" id="saveTask">保存任务</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

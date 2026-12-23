@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="{{BRAND}} — 增长分析仪表盘">
+  <meta name="theme-color" content="#0b1220">
+  <title>{{PAGE_TITLE}}</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="#top" id="brandLink" aria-label="{{BRAND}} 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h4l2.5-7 4 12 2.5-7h5"/></svg>
+        </span>
+        <span class="brand-text">
+          <strong>{{BRAND}}</strong>
+          <small>Growth Analytics</small>
+        </span>
+      </a>
+
+      <nav class="side-nav" aria-label="仪表盘导航">
+        <p class="side-label">工作台</p>
+        <button class="nav-item is-active" type="button" data-target="top">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+          <span>总览</span>
+        </button>
+        <button class="nav-item" type="button" data-target="trend">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+          <span>趋势分析</span>
+        </button>
+        <button class="nav-item" type="button" data-target="channels">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+          <span>流量渠道</span>
+        </button>
+        <button class="nav-item" type="button" data-target="orders">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
+          <span>最近订单</span>
+        </button>
+      </nav>
+
+      <div class="side-bottom">
+        <div class="side-card">
+          <span class="side-card-badge">PRO</span>
+          <strong>增长数据已同步</strong>
+          <p>所有图表均由浏览器实时绘制，数据仅用于演示。</p>
+        </div>
+        <div class="side-user">
+          <span class="avatar" aria-hidden="true">北</span>
+          <span class="side-user-text">
+            <strong>北极星增长团队</strong>
+            <small>管理员 · 工作区</small>
+          </span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main" id="top">
+      <header class="main-head">
+        <div class="head-copy">
+          <p class="breadcrumb">工作台 <span>/</span> 增长概览</p>
+          <h1 id="greeting">早上好，今天的数据很健康。</h1>
+          <p class="head-sub" id="headSub">正在查看近 30 天的业务表现 · 更新于刚刚</p>
+        </div>
+        <div class="head-actions">
+          <div class="range-tabs" role="tablist" aria-label="选择时间范围">
+            <button class="range-tab" type="button" role="tab" aria-selected="false" data-range="7">近 7 天</button>
+            <button class="range-tab is-active" type="button" role="tab" aria-selected="true" data-range="30">近 30 天</button>
+            <button class="range-tab" type="button" role="tab" aria-selected="false" data-range="90">近 90 天</button>
+          </div>
+          <button class="btn-export" id="exportBtn" type="button">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/></svg>
+            <span>导出 CSV</span>
+          </button>
+        </div>
+      </header>
+
+      <section class="kpi-grid" id="kpiGrid" aria-label="核心指标"></section>
+
+      <section class="charts-grid">
+        <article class="panel trend-panel" id="trend">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">收入趋势</p>
+              <h2>营收与订单走势</h2>
+            </div>
+            <div class="chart-legend">
+              <span><i class="legend-dot dot-revenue"></i>营收（左轴）</span>
+              <span><i class="legend-dot dot-orders"></i>订单（右轴）</span>
+            </div>
+          </div>
+          <div class="chart-wrap" id="trendWrap">
+            <canvas id="trendChart" role="img" aria-label="营收与订单趋势图"></canvas>
+            <div class="chart-tooltip" id="chartTip" hidden></div>
+          </div>
+        </article>
+
+        <article class="panel channel-panel" id="channels">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">流量渠道</p>
+              <h2>用户从哪里来</h2>
+            </div>
+          </div>
+          <div class="channel-body">
+            <div class="donut-wrap">
+              <svg class="donut" id="channelDonut" viewBox="0 0 120 120" role="img" aria-label="流量渠道占比环形图"></svg>
+              <div class="donut-center">
+                <span>总访问</span>
+                <strong id="totalVisits">0</strong>
+              </div>
+            </div>
+            <ul class="channel-list" id="channelList"></ul>
+          </div>
+        </article>
+      </section>
+
+      <section class="bottom-grid">
+        <article class="panel orders-panel" id="orders">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">最新动态</p>
+              <h2>最近订单</h2>
+            </div>
+            <span class="live-pill"><i aria-hidden="true"></i>实时同步</span>
+          </div>
+          <div class="table-wrap">
+            <table class="orders-table">
+              <thead>
+                <tr><th>订单号</th><th>客户</th><th>方案</th><th>金额</th><th>状态</th><th>时间</th></tr>
+              </thead>
+              <tbody id="ordersBody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="panel goals-panel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">本月目标</p>
+              <h2>关键目标进度</h2>
+            </div>
+          </div>
+          <div class="goals-list" id="goalsList"></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
