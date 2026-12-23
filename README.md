@@ -234,6 +234,18 @@ DEPLOY.md                              # 手动部署与环境变量说明
 - 当前开发环境没有 Node.js，因此部署包不包含 Node 函数或构建步骤，只依赖 Vercel 的 Python Runtime（仅标准库）。
 - 真实 Vercel / Turso 调用取决于你的账号、网络与配额；本仓库的自动化测试使用本地 Mock HTTP 服务器分别模拟两套协议，以离线验证完整流程与错误路径。
 
+### 10. Render 备用部署（个人免费，`render.yaml`）
+
+如果 Vercel 账号注册受限，仓库内置了同一份 **Atlas CRM** 的 Render 版本，放在 `render/atlas-crm/`，根目录的 `render.yaml` 是一份 Render Blueprint：
+
+- **运行方式**：`render/atlas-crm/server.py` 只用 Python 标准库，同一个进程托管已发布静态页面和 `/api/atoms?p=…` 云运行时；`TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` 从 Render 环境变量读取，数据全部保存在 Turso（不依赖 Render 免费实例的临时磁盘）。
+- **部署步骤**：Render Dashboard → **New + → Blueprint** → 连接 `pyt3414948/atoms-demo` 的 `main` 分支 → 按提示填写两个 Turso 环境变量 → 选择 Free 计划（`singapore` 区域）→ Apply。Blueprint 使用 `rootDir: render/atlas-crm`、`startCommand: python server.py`、`healthCheckPath: /healthz`。
+- **手动创建**：New + → Web Service → 同一仓库，Root Directory 填 `render/atlas-crm`，Build Command `pip install -r requirements.txt`，Start Command `python server.py`，Health Check Path `/healthz`，计划选 Free，再添加两个环境变量。
+- **免费限制**：免费 Web Service 15 分钟无访问会休眠，再次访问约 1 分钟唤醒；每月 750 实例小时；云端仍不提供对象存储（501），支付为模拟。
+- **本地验证**：在 `render/atlas-crm/` 下设置上述两个环境变量后执行 `PORT=8899 python server.py`。已验证真实 Turso 上的注册 / 登录 / 线索增删改查 / 事件写入，以及浏览器端 SDK 注入与控制台零错误。
+
+> 部署使用的是生成时的已发布快照；`render/atlas-crm/` 与 `render.yaml` 中不包含任何 Turso 或 Render 凭证。
+
 ## 真实 LLM 多阶段流水线
 
 一次真实的 LLM 构建 / 修改会按下面的顺序调用模型（全部走同一份已配置的 OpenAI 兼容接口）：
@@ -281,6 +293,8 @@ DEPLOY.md                              # 手动部署与环境变量说明
 atoms-demo/
 ├─ server.py                 # HTTP 服务、API 路由、SSE、运行时 API、发布与线上服务
 ├─ start.bat / start.sh      # 一键启动脚本
+├─ render.yaml               # Render Blueprint（Atlas CRM 备用部署：free / singapore / render/atlas-crm）
+├─ render/atlas-crm/         # Render 可部署版 Atlas CRM（零依赖 server.py + 静态页 + /api/atoms 运行时）
 ├─ app/
 │  ├─ catalog.py             # 7 套模板元数据、落地页内容包、主题/品牌提取、模板渲染与演示分类
 │  ├─ team.py                # 8 位专家定义、演示计划/研究/PRD/架构/增长方案与计划规范化

@@ -1,0 +1,78 @@
+{
+  "project_id": "p_9211f66694",
+  "title": "Atlas CRM 客户管理",
+  "cloud": {
+    "enabled": true,
+    "app_name": "Atlas CRM",
+    "auth": true,
+    "collections": [
+      {
+        "name": "leads",
+        "label": "客户线索",
+        "auth_required": true,
+        "public_read": false,
+        "public_write": false,
+        "owner_field": "owner_id",
+        "fields": [
+          {
+            "name": "name",
+            "label": "联系人",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "company",
+            "label": "公司",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "email",
+            "label": "邮箱",
+            "type": "email",
+            "required": false
+          },
+          {
+            "name": "phone",
+            "label": "电话",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "stage",
+            "label": "阶段",
+            "type": "text",
+            "required": true,
+            "options": [
+              "新线索",
+              "已联系",
+              "方案报价",
+              "已成交",
+              "已流失"
+            ]
+          },
+          {
+            "name": "value",
+            "label": "预计金额",
+            "type": "number",
+            "required": false
+          },
+          {
+            "name": "next_action",
+            "label": "下一步行动",
+            "type": "text",
+            "required": false
+          },
+          {
+            "name": "notes",
+            "label": "备注",
+            "type": "text",
+            "required": false
+          }
+        ]
+      }
+    ],
+    "runtime": "atoms-cloud-local"
+  },
+  "runtime": "render"
+}

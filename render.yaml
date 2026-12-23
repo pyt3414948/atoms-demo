@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: atlas-crm-pyt3414948
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: render/atlas-crm
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false

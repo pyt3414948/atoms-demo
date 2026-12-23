@@ -504,6 +504,7 @@ with open(os.path.join(ROOT, "atoms_config.json"), encoding="utf-8") as _fh:
     CONFIG = json.load(_fh)
 
 PID = str(CONFIG.get("project_id") or "project")
+RUNTIME = str(CONFIG.get("runtime") or "vercel")
 
 
 class BundledStore:
@@ -559,7 +560,7 @@ def route(method, path, params, body, headers):
 
     if parts == ["health"] and method == "GET":
         database = "turso" if (os.environ.get("TURSO_DATABASE_URL") or "").strip() else "unconfigured"
-        return 200, {"ok": True, "project": PID, "cloud": CLOUD.public_schema(PID), "runtime": "vercel", "database": database}
+        return 200, {"ok": True, "project": PID, "cloud": CLOUD.public_schema(PID), "runtime": RUNTIME, "database": database}
 
     if parts and parts[0] == "auth" and len(parts) == 2:
         action = parts[1]
@@ -640,7 +641,7 @@ def route(method, path, params, body, headers):
 
     if parts and parts[0] == "storage":
         raise AppError(
-            "Vercel 部署暂不提供对象存储；请在本地预览中使用 Atoms.storage，或接入 Vercel Blob。",
+            "云端部署暂不提供对象存储；请在本地预览中使用 Atoms.storage，或接入外部对象存储。",
             code="storage_remote_unsupported",
             status=501,
         )

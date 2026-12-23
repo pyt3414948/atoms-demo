@@ -1,0 +1,1 @@
+# No third-party dependencies: Atlas CRM on Render only uses the Python standard library.
