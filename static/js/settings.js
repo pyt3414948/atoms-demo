@@ -20,7 +20,7 @@ export function openSettingsModal({ settings, onSaved }) {
         <div class="settings-icon">${icon("settings")}</div>
         <div>
           <h2 id="settingsTitle">LLM 配置</h2>
-          <p>${llmLocked ? "云端一期仅支持内置演示引擎；真实 LLM 配置与调用将在三期开放。" : "选择内置演示引擎，或接入任意 OpenAI 兼容模型来生成与改写代码。"}</p>
+          <p>${llmLocked ? "云端二期仅支持内置演示引擎；真实 LLM 配置与调用将在三期开放。" : "选择内置演示引擎，或接入任意 OpenAI 兼容模型来生成与改写代码。"}</p>
         </div>
       </div>
       <button class="icon-btn settings-close" type="button" data-close aria-label="关闭设置">${icon("close")}</button>
@@ -34,7 +34,7 @@ export function openSettingsModal({ settings, onSaved }) {
           <small>内置 7 套可运行模板（含全栈 CRM），离线也能跑多智能体流水线。</small>
         </span>
       </button>
-      <button class="mode-option" type="button" role="radio" data-mode="llm" aria-checked="false"${llmLocked ? ' disabled aria-disabled="true" title="云端一期暂未开放真实 LLM"' : ""}>
+      <button class="mode-option" type="button" role="radio" data-mode="llm" aria-checked="false"${llmLocked ? ' disabled aria-disabled="true" title="云端二期暂未开放真实 LLM"' : ""}>
         <span class="mode-option-icon">${icon("cpu")}</span>
         <span class="mode-option-text">
           <strong>真实 LLM <em>${llmLocked ? "云端暂未开放 · 三期接入" : "OpenAI 兼容"}</em></strong>
@@ -52,7 +52,7 @@ export function openSettingsModal({ settings, onSaved }) {
           <li>${icon("check")} 8 位 AI 专家与共享团队工件</li>
           <li>${icon("check")} 仅规划 / 构建 / 问答模式</li>
           <li>${icon("check")} 实时预览与查看代码</li>
-          <li>${icon("check")} ${llmLocked ? "基础发布 / 安全扫描 / 回滚（Atoms Cloud 项目运行时二期接入）" : "Atoms Cloud 本地后端"}</li>
+          <li>${icon("check")} ${llmLocked ? "完整发布生命周期（发布 / 暂停 / 恢复 / 下线 / 回滚）与项目级 Atoms Cloud 运行时（多项目隔离）" : "Atoms Cloud 本地后端"}</li>
           <li>${icon("check")} 安全扫描与发布上线</li>
           <li>${icon("check")} 导出 ZIP、修改品牌名与主题色</li>
         </ul>
@@ -129,7 +129,7 @@ export function openSettingsModal({ settings, onSaved }) {
 
       <div class="settings-note">
         ${icon("lock")}
-        <span>${llmLocked ? "云端一期不会保存或使用真实模型 API Key；配置按账号保存在 Turso（atoms_settings 表），真实 LLM 将在三期接入。" : "API Key 只保存在后端（本地版为本机 <code>data/settings.json</code>），不会返回给浏览器，也只会发送到上面填写的接口地址。"}</span>
+        <span>${llmLocked ? "云端二期不会保存或使用真实模型 API Key；配置按账号保存在 Turso（atoms_settings 表），真实 LLM 将在三期接入。" : "API Key 只保存在后端（本地版为本机 <code>data/settings.json</code>），不会返回给浏览器，也只会发送到上面填写的接口地址。"}</span>
       </div>
     </div>
 
@@ -225,7 +225,7 @@ export function openSettingsModal({ settings, onSaved }) {
         el.llmFields.hidden = mode !== "llm";
         el.testBtn.hidden = mode !== "llm" || llmLocked;
         if (mode === "demo") {
-          setStatus(llmLocked ? "当前使用内置演示引擎；云端一期不调用真实 LLM。" : "当前使用演示引擎，无需网络与 API Key。");
+          setStatus(llmLocked ? "当前使用内置演示引擎；云端二期不调用真实 LLM。" : "当前使用演示引擎，无需网络与 API Key。");
         } else {
           setStatus(`将使用 ${providerOf(saved, providerId).label} · ${el.model.value || "未设置模型"}`);
         }
@@ -448,7 +448,7 @@ export function openSettingsModal({ settings, onSaved }) {
         btn.addEventListener("click", () => {
           const next = btn.getAttribute("data-mode");
           if (next === "llm" && llmLocked) {
-            setStatus(cloudPhase.note || "云端一期仅支持内置演示引擎，真实 LLM 将在三期开放。", "error");
+            setStatus(cloudPhase.note || "云端二期仅支持内置演示引擎，真实 LLM 将在三期开放。", "error");
             return;
           }
           if (next !== mode) setMode(next);

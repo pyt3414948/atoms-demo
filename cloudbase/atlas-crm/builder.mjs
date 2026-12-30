@@ -1,14 +1,16 @@
-// Atoms Demo platform on CloudBase — phase 1, mounted at /builder.
+// Atoms Demo platform on CloudBase — phase 2, mounted at /builder.
 //
 // Serves the SPA, multi-user auth (Turso), per-user settings/projects,
-// offline demo generation (SSE), previews, template previews, basic publish
-// with security scan/history/rollback/pause/resume and ZIP export.
-// Not part of phase 1 (returns explicit 501 / clear copy): real LLM calls,
-// project-level Atoms Cloud runtime, Vercel deploy and project Turso sync.
+// offline demo generation (SSE), previews, template previews, full publish
+// lifecycle (security scan/history/rollback/pause/resume/unpublish), ZIP
+// export and the project-level Atoms Cloud multi-project runtime.
+// Not part of phase 2 (returns explicit 501 / clear copy): real LLM calls,
+// Vercel deploy and external project Turso sync.
 
 import { DATA } from "./builder-assets.mjs";
 import { STATIC_FILES } from "./builder-static.mjs";
 import * as store from "./builder-store.mjs";
+import { handleCloudRuntime } from "./builder-cloud.mjs";
 import {
   EngineError,
   deriveInitialTitle,
@@ -48,8 +50,8 @@ const MIME_TYPES = {
   ".woff2": "font/woff2",
 };
 
-const DEPLOY_MESSAGE = "云端一期暂未接入 Vercel 部署与项目级 Turso 同步，将在三期开放。";
-const LLM_TEST_MESSAGE = "云端一期仅支持内置演示引擎，无需测试连接；真实 LLM 接入将在三期开放。";
+const DEPLOY_MESSAGE = "云端二期暂未接入 Vercel 部署与项目级 Turso 同步，将在三期开放。";
+const LLM_TEST_MESSAGE = "云端二期仅支持内置演示引擎，无需测试连接；真实 LLM 接入将在三期开放。";
 
 // ---------------------------------------------------------------------------
 // Active generation runs (per function instance)
@@ -206,6 +208,16 @@ async function requireUser(request, env) {
   return user;
 }
 
+// Preview runtime gateway: the platform login travels in the HttpOnly cookie
+// (the SDK's project session/API key travels in Authorization to the runtime).
+async function requirePreviewOwner(request, env) {
+  const cookies = parseCookies(request.headers.get("cookie"));
+  const token = cookies[COOKIE_NAME] || "";
+  const user = token ? await store.authenticateToken(env, token) : null;
+  if (!user) throw new EngineError("请先登录后再继续", "unauthorized", 401);
+  return user;
+}
+
 // ---------------------------------------------------------------------------
 // Static / template / preview / published files
 // ---------------------------------------------------------------------------
@@ -220,6 +232,30 @@ function serveStatic(request, rawRel) {
     "Cache-Control": rel === "index.html" ? "no-cache" : "public, max-age=300",
     "X-Content-Type-Options": "nosniff",
   });
+}
+
+function inlineJson(value) {
+  return JSON.stringify(value === undefined ? null : value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function injectRuntime(html, project, apiBase) {
+  if (typeof html !== "string") return html;
+  if (html.includes("window.__ATOMS_RUNTIME_API__")) return html;
+  const ctx = inlineJson({ id: project.id || "", name: project.name || "" });
+  const base = inlineJson(apiBase || "");
+  const sdkSrc = `${BASE}/runtime/sdk.js`;
+  const snippet =
+    `<script>window.__ATOMS_PROJECT__ = ${ctx};window.__ATOMS_RUNTIME_API__ = ${base};</script>` +
+    `<script src="${sdkSrc}"></script>`;
+  if (/<\/head\s*>/i.test(html)) return html.replace(/<\/head\s*>/i, (match) => snippet + match);
+  return snippet + html;
+}
+
+function isHtmlPath(rel) {
+  return /\.html?$/i.test(rel);
 }
 
 function serveTemplate(request, url, sub) {
@@ -267,8 +303,16 @@ async function servePublished(request, url, env, sub) {
   }
   const pub = await store.publishedFiles(env, slug);
   const rel = normalizeRel(relRaw || "index.html");
-  const content = rel && pub ? pub.files[rel] : undefined;
+  let content = rel && pub ? pub.files[rel] : undefined;
   if (typeof content !== "string") return htmlPage(404, "404 · 文件不存在", "线上站点文件不存在。");
+  if (isHtmlPath(rel)) {
+    const meta = await store.getProjectMetaById(env, info.project_id);
+    content = injectRuntime(
+      content,
+      { id: info.project_id, name: (meta && meta.title) || slug },
+      `${BASE}/runtime/p/${encodeURIComponent(slug)}/api`,
+    );
+  }
   return respond(request, 200, content, {
     "Content-Type": mimeFor(rel),
     "Cache-Control": "no-cache",
@@ -284,15 +328,108 @@ async function servePreview(request, url, env, sub) {
   const user = await requireUser(request, env);
   const pid = decodePart(rest.slice(0, slash));
   const relRaw = rest.slice(slash + 1);
-  const files = await store.getProjectFiles(env, user.id, pid);
+  const { meta, files } = await store.getProjectRecord(env, user.id, pid);
   const rel = normalizeRel(relRaw || "index.html");
-  const content = rel ? files[rel] : undefined;
+  let content = rel ? files[rel] : undefined;
   if (typeof content !== "string") return json(request, 404, { error: { message: "预览文件不存在", code: "not_found" } });
+  if (isHtmlPath(rel)) {
+    content = injectRuntime(
+      content,
+      { id: pid, name: meta.title || "" },
+      `${BASE}/runtime/preview/${encodeURIComponent(pid)}/api`,
+    );
+  }
   return respond(request, 200, content, {
     "Content-Type": mimeFor(rel),
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   });
+}
+
+// ---------------------------------------------------------------------------
+// Project-level Atoms Cloud runtime gateway
+// ---------------------------------------------------------------------------
+function serveRuntimeSdk(request) {
+  const asset = STATIC_FILES["js/atoms-cloud-sdk.js"];
+  if (!asset) throw new EngineError("运行时 SDK 缺失", "missing_runtime", 500);
+  const body = asset.text !== undefined ? asset.text : Buffer.from(asset.b64 || "", "base64");
+  return respond(request, 200, body, {
+    "Content-Type": "text/javascript; charset=utf-8",
+    "Cache-Control": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+  });
+}
+
+function splitRuntimeApi(spec) {
+  const marker = "/api";
+  const idx = spec.indexOf(marker);
+  if (idx <= 0) return null;
+  const after = spec.slice(idx + marker.length);
+  if (after !== "" && !after.startsWith("/")) return null;
+  const rawKey = spec.slice(0, idx);
+  if (!rawKey || rawKey.includes("/")) return null;
+  let key;
+  try {
+    key = decodeURIComponent(rawKey);
+  } catch (_error) {
+    return null;
+  }
+  if (!key || key.includes("/")) return null;
+  const rest = [];
+  const rawRest = after.replace(/^\/+/, "");
+  if (rawRest) {
+    for (const part of rawRest.split("/")) {
+      if (part === "") continue;
+      rest.push(decodePart(part));
+    }
+  }
+  return { key, rest };
+}
+
+async function handleRuntime(request, env, sub, method) {
+  if (sub === "/runtime/sdk.js") {
+    if (method !== "GET" && method !== "HEAD") throw new EngineError("方法不允许", "method_not_allowed", 405);
+    return serveRuntimeSdk(request);
+  }
+  if (sub.startsWith("/runtime/preview/")) {
+    const parsed = splitRuntimeApi(sub.slice("/runtime/preview/".length));
+    if (!parsed) throw new EngineError("运行时接口不存在", "not_found", 404);
+    const user = await requirePreviewOwner(request, env);
+    const { meta } = await store.getProjectRecord(env, user.id, parsed.key);
+    const pid = parsed.key;
+    return handleCloudRuntime(request, env, {
+      projectId: pid,
+      schema: meta.cloud && meta.cloud.enabled ? meta.cloud : null,
+      rest: parsed.rest,
+      method,
+      baseUrl: `${BASE}/runtime/preview/${encodeURIComponent(pid)}/api`,
+    });
+  }
+  if (sub.startsWith("/runtime/p/")) {
+    const parsed = splitRuntimeApi(sub.slice("/runtime/p/".length));
+    if (!parsed) throw new EngineError("运行时接口不存在", "not_found", 404);
+    const slug = parsed.key.trim().toLowerCase();
+    const info = await store.publishedStatus(env, slug);
+    if (!info) throw new EngineError("站点不存在", "not_found", 404);
+    if (info.status !== "live") {
+      const label = info.status === "paused" ? "已暂停" : "已下线";
+      throw new EngineError(
+        `应用${label}，运行时接口当前不可访问（状态：${info.status}）`,
+        "unpublished",
+        410,
+      );
+    }
+    const meta = await store.getProjectMetaById(env, info.project_id);
+    if (!meta) throw new EngineError("项目不存在", "not_found", 404);
+    return handleCloudRuntime(request, env, {
+      projectId: info.project_id,
+      schema: meta.cloud && meta.cloud.enabled ? meta.cloud : null,
+      rest: parsed.rest,
+      method,
+      baseUrl: `${BASE}/runtime/p/${encodeURIComponent(slug)}/api`,
+    });
+  }
+  throw new EngineError("运行时接口不存在", "not_found", 404);
 }
 
 // ---------------------------------------------------------------------------
@@ -557,6 +694,11 @@ async function handleApi(request, env, user, sub, method) {
   if (sub === "/api/integrations/vercel/test" && method === "POST") {
     return notImplemented(DEPLOY_MESSAGE);
   }
+  if (sub === "/api/import/project" && method === "POST") {
+    const body = await readJson(request);
+    const result = await store.importProject(env, user.id, body, BASE);
+    return json(request, 201, result);
+  }
 
   // /api/runs/:runId/cancel
   {
@@ -659,6 +801,11 @@ async function route(request, env) {
   if (!path.startsWith(BASE + "/")) return json(request, 404, { error: { message: "接口不存在", code: "not_found" } });
   const sub = path.slice(BASE.length); // starts with "/"
 
+  // Project-level Atoms Cloud runtime (SDK + preview/published API)
+  if (sub === "/runtime/sdk.js" || sub.startsWith("/runtime/")) {
+    return handleRuntime(request, env, sub, method);
+  }
+
   // Public assets
   if (sub === "/" || sub === "/index.html") return serveStatic(request, "index.html");
   if (sub === "/favicon.ico") return respond(request, 204, null, { "Cache-Control": "public, max-age=3600" });
@@ -672,10 +819,11 @@ async function route(request, env) {
       service: "atoms-builder",
       app: APP_NAME,
       version: APP_VERSION,
-      phase: 1,
+      phase: 2,
       runtime: "cloudbase",
       engine: "demo",
       auth: "multi-user",
+      project_cloud: true,
       database: String(env.TURSO_DATABASE_URL || "").trim() ? "turso" : "unconfigured",
       time: nowIso(),
     });

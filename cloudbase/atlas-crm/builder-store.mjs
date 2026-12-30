@@ -1,8 +1,10 @@
-// Turso-backed storage + authentication for the Atoms Builder cloud runtime (phase 1).
+// Turso-backed storage + authentication for the Atoms Builder cloud runtime (phase 2).
 //
 // Every table created here uses the `atoms_` prefix so it can live safely next
-// to the existing Atlas CRM tables in the same Turso database. Credentials come
-// only from the CloudBase function environment:
+// to the existing Atlas CRM tables in the same Turso database. Platform tables
+// store users/settings/projects/versions/publishes; project-level Atoms Cloud
+// runtime data lives in the `atoms_cloud_*` tables (all keyed by project_id).
+// Credentials come only from the CloudBase function environment:
 //   TURSO_DATABASE_URL / TURSO_AUTH_TOKEN
 
 import { createHash, pbkdf2 as pbkdf2Callback, randomBytes, timingSafeEqual } from "node:crypto";
@@ -23,6 +25,8 @@ import {
   sortPath,
   templateFiles,
   createZip,
+  crmSchema,
+  normalizeCloudSchema,
   validateFiles,
 } from "./builder-engine.mjs";
 
@@ -96,6 +100,97 @@ CREATE TABLE IF NOT EXISTS atoms_publish_versions (
   created_at TEXT NOT NULL,
   files_gz TEXT NOT NULL,
   PRIMARY KEY (project_id, version)
+);
+CREATE TABLE IF NOT EXISTS atoms_cloud_users (
+  project_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  role TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, id),
+  UNIQUE (project_id, email)
+);
+CREATE TABLE IF NOT EXISTS atoms_cloud_sessions (
+  project_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, token_hash)
+);
+CREATE TABLE IF NOT EXISTS atoms_cloud_records (
+  project_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  collection TEXT NOT NULL,
+  owner_id TEXT,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_atoms_cloud_records_col ON atoms_cloud_records(project_id, collection, owner_id);
+CREATE TABLE IF NOT EXISTS atoms_cloud_events (
+  project_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  props TEXT NOT NULL,
+  user_id TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_atoms_cloud_events_name ON atoms_cloud_events(project_id, name);
+CREATE TABLE IF NOT EXISTS atoms_cloud_objects (
+  project_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  owner_id TEXT,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data_b64 TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, id),
+  UNIQUE (project_id, key)
+);
+CREATE TABLE IF NOT EXISTS atoms_cloud_api_keys (
+  project_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  key_hash TEXT NOT NULL,
+  label TEXT,
+  scopes TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  PRIMARY KEY (project_id, id),
+  UNIQUE (project_id, key_hash)
+);
+CREATE TABLE IF NOT EXISTS atoms_cloud_orders (
+  project_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  number TEXT NOT NULL,
+  owner_id TEXT,
+  status TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  currency TEXT NOT NULL,
+  items TEXT NOT NULL,
+  metadata TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, id),
+  UNIQUE (project_id, number)
+);
+CREATE TABLE IF NOT EXISTS atoms_cloud_subscriptions (
+  project_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  owner_id TEXT,
+  plan TEXT NOT NULL,
+  status TEXT NOT NULL,
+  current_period_end TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, id)
 );
 `;
 
@@ -294,13 +389,13 @@ async function ensureSchema(env) {
   return schemaPromise;
 }
 
-async function query(env, sql, args = []) {
+export async function query(env, sql, args = []) {
   await ensureSchema(env);
   const results = await tursoPipeline(env, [[sql, args]]);
   return results[0] || { rows: [], columns: [], affected: 0, lastrowid: null };
 }
 
-async function batch(env, statements) {
+export async function batch(env, statements) {
   await ensureSchema(env);
   if (!statements.length) return [];
   return tursoPipeline(env, statements);
@@ -434,7 +529,7 @@ export async function logoutToken(env, token) {
 }
 
 // ---------------------------------------------------------------------------
-// Settings (per user, demo-only in phase 1)
+// Settings (per user, demo-engine only in phase 2)
 // ---------------------------------------------------------------------------
 function clampInt(value, fallback, min, max) {
   const num = Number(value);
@@ -463,7 +558,7 @@ function validateUrl(value) {
 function normalizeRawSettings(input) {
   const data = { ...DEFAULT_SETTINGS, ...(input && typeof input === "object" ? input : {}) };
   if (!Object.prototype.hasOwnProperty.call(PROVIDERS, data.provider)) data.provider = "custom";
-  // Phase 1 is demo-engine only: never keep a stored llm mode that cannot run.
+  // Phase 2 is still demo-engine only: never keep a stored llm mode that cannot run.
   data.mode = "demo";
   const temp = Number(data.temperature);
   data.temperature = Number.isFinite(temp) ? Math.max(0, Math.min(2, Math.round(temp * 100) / 100)) : 0.6;
@@ -508,12 +603,13 @@ export function publicSettings(raw) {
     mark: p.mark || "",
   }));
   data.cloud_phase = {
-    phase: 1,
+    phase: 2,
     engine: "demo",
     llm_enabled: false,
     deploy_enabled: false,
-    project_cloud_enabled: false,
-    note: "云端一期仅支持内置演示引擎与基础发布；真实 LLM、Vercel 集成与项目级 Atoms Cloud 运行时将在后续阶段接入。",
+    project_cloud_enabled: true,
+    project_cloud_runtime: "turso",
+    note: "云端二期已接入项目级 Atoms Cloud 多项目运行时（真实注册 / 登录、数据集合 CRUD、对象存储、API Key 与模拟支付，数据保存在 Turso 的 atoms_cloud_* 表中并按项目隔离）；真实 LLM、Vercel 集成与外部 Turso 同步将在三期开放。",
   };
   return data;
 }
@@ -541,7 +637,7 @@ export async function saveSettings(env, userId, payload) {
   const mode = payload.mode === undefined ? current.mode : payload.mode;
   if (mode === "llm") {
     throw new EngineError(
-      "云端一期仅支持内置演示引擎，暂不支持切换到真实 LLM；真实 LLM 配置与调用将在三期开放。",
+      "云端二期仅支持内置演示引擎，暂不支持切换到真实 LLM；真实 LLM 配置与调用将在三期开放。",
       "llm_unavailable",
       422,
     );
@@ -552,10 +648,10 @@ export async function saveSettings(env, userId, payload) {
   const preset = PROVIDERS[provider];
 
   if (payload.vercel_token !== undefined && String(payload.vercel_token || "").trim()) {
-    throw new EngineError("云端一期暂未接入 Vercel 部署集成（将在三期开放），无需填写 Vercel Token。", "not_implemented", 501);
+    throw new EngineError("云端二期暂未接入 Vercel 部署集成（将在三期开放），无需填写 Vercel Token。", "not_implemented", 501);
   }
   if (payload.vercel_team !== undefined && String(payload.vercel_team || "").trim()) {
-    throw new EngineError("云端一期暂未接入 Vercel 部署集成（将在三期开放）。", "not_implemented", 501);
+    throw new EngineError("云端二期暂未接入 Vercel 部署集成（将在三期开放）。", "not_implemented", 501);
   }
 
   let baseUrl = cleanBaseUrl(payload.base_url === undefined ? current.base_url : payload.base_url);
@@ -750,10 +846,10 @@ function templateGreeting(meta, slug) {
     `已载入模板 **${meta.name}**：${meta.tagline}。\n\n` +
     "右侧可以直接体验完整功能，切换到「代码」标签可以查看全部源码。\n\n" +
     `${meta.starter}\n\n` +
-    "当前使用内置演示引擎：可离线修改品牌名与主题色；真实 LLM 生成与项目级 Atoms Cloud 运行时将在后续阶段接入。";
+    "当前使用内置演示引擎：可离线修改品牌名与主题色；真实 LLM 生成将在三期接入。";
   if (slug === "atlas-crm") {
     text +=
-      "\n\n说明：云端一期尚未接入项目级 Atoms Cloud 运行时，此模板预览会以浏览器 localStorage 本地演示模式运行；服务端账号、数据库与多用户隔离将在二期接入。";
+      "\n\n这个模板已接入项目级 **Atoms Cloud** 运行时：预览与发布站点会自动注入 `window.Atoms` SDK，可真实注册 / 登录并把客户数据写入平台 Turso 数据库的 atoms_cloud_* 表中（按项目隔离，同一项目的预览与线上共享数据）；第一位注册用户是该项目的团队管理员（owner）。";
   }
   return text;
 }
@@ -775,6 +871,7 @@ export async function createFromTemplate(env, userId, slug, base) {
   const meta = baseMeta(pid, metaInfo.name, engine);
   const stamp = meta.created_at;
   meta.version = 1;
+  if (slug === "atlas-crm") meta.cloud = crmSchema(meta.title || metaInfo.name || "Atlas CRM");
   meta.versions = [{ version: 1, label: "从模板创建", created_at: stamp }];
   meta.messages = [
     {
@@ -928,14 +1025,27 @@ export async function restoreProject(env, userId, pid, versionInput, base) {
   return projectDetail(meta, files, base);
 }
 
+const CLOUD_DATA_TABLES = [
+  "atoms_cloud_users",
+  "atoms_cloud_sessions",
+  "atoms_cloud_records",
+  "atoms_cloud_events",
+  "atoms_cloud_objects",
+  "atoms_cloud_api_keys",
+  "atoms_cloud_orders",
+  "atoms_cloud_subscriptions",
+];
+
 export async function deleteProject(env, userId, pid) {
   await loadRow(env, userId, pid);
-  await batch(env, [
+  const statements = [
     ["DELETE FROM atoms_versions WHERE project_id = ?", [pid]],
     ["DELETE FROM atoms_publish_versions WHERE project_id = ?", [pid]],
     ["DELETE FROM atoms_publishes WHERE project_id = ?", [pid]],
+    ...CLOUD_DATA_TABLES.map((table) => [`DELETE FROM ${table} WHERE project_id = ?`, [pid]]),
     ["DELETE FROM atoms_projects WHERE id = ? AND user_id = ?", [pid, userId]],
-  ]);
+  ];
+  await batch(env, statements);
   return { ok: true, id: pid };
 }
 
@@ -1117,20 +1227,44 @@ export async function rollbackPublish(env, userId, pid, versionInput, base) {
   const snap = await query(env, "SELECT files_gz FROM atoms_publish_versions WHERE project_id = ? AND version = ?", [pid, version]);
   if (!snap.rows.length || !snap.rows[0].files_gz) throw new EngineError("该发布版本的历史快照不存在", "not_found", 404);
   const stamp = nowIso();
+  const statements = [];
+  let history = Array.isArray(meta.publish_history) ? [...meta.publish_history] : [];
+  const currentVersion = Number(pub.live_version);
+  // Archive the snapshot that is live right now so the rollback can itself be undone.
+  if (Number.isFinite(currentVersion) && currentVersion !== version) {
+    const currentRes = await query(env, "SELECT files_gz FROM atoms_publishes WHERE project_id = ?", [pid]);
+    const currentRow = currentRes.rows[0];
+    if (currentRow && currentRow.files_gz) {
+      statements.push([
+        "INSERT OR REPLACE INTO atoms_publish_versions(project_id, version, label, created_at, files_gz) VALUES (?,?,?,?,?)",
+        [pid, currentVersion, pub.live_title || "", pub.updated_at || pub.published_at || stamp, currentRow.files_gz],
+      ]);
+      history = history.filter((entry) => Number(entry.project_version) !== currentVersion);
+      history.push({ project_version: currentVersion, published_at: pub.updated_at || pub.published_at || stamp, label: pub.live_title || "" });
+      history.sort((a, b) => Number(a.project_version) - Number(b.project_version));
+      if (history.length > MAX_PUBLISH_HISTORY) {
+        const removed = history.slice(0, history.length - MAX_PUBLISH_HISTORY);
+        history = history.slice(history.length - MAX_PUBLISH_HISTORY);
+        for (const old of removed) {
+          statements.push(["DELETE FROM atoms_publish_versions WHERE project_id = ? AND version = ?", [pid, Number(old.project_version)]]);
+        }
+      }
+    }
+  }
   pub.status = "live";
   pub.live_version = version;
   pub.updated_at = stamp;
-  for (const entry of Array.isArray(meta.publish_history) ? meta.publish_history : []) {
+  for (const entry of history) {
     if (Number(entry.project_version) === version && entry.label) {
       pub.live_title = entry.label;
       break;
     }
   }
+  meta.publish_history = history;
   meta.updated_at = stamp;
-  await batch(env, [
-    ["UPDATE atoms_publishes SET status = ?, files_gz = ?, updated_at = ? WHERE project_id = ?", ["live", snap.rows[0].files_gz, stamp, pid]],
-    ["UPDATE atoms_projects SET data = ?, updated_at = ? WHERE id = ? AND user_id = ?", [JSON.stringify(meta), stamp, pid, userId]],
-  ]);
+  statements.push(["UPDATE atoms_publishes SET status = ?, files_gz = ?, updated_at = ? WHERE project_id = ?", ["live", snap.rows[0].files_gz, stamp, pid]]);
+  statements.push(["UPDATE atoms_projects SET data = ?, updated_at = ? WHERE id = ? AND user_id = ?", [JSON.stringify(meta), stamp, pid, userId]]);
+  await batch(env, statements);
   const row = await query(env, "SELECT files_gz FROM atoms_projects WHERE id = ? AND user_id = ?", [pid, userId]);
   return projectDetail(meta, filesFromGz(row.rows[0] && row.rows[0].files_gz), base);
 }
@@ -1144,10 +1278,244 @@ export async function publishedStatus(env, slug) {
 
 export async function publishedFiles(env, slug) {
   const clean = String(slug || "").trim().toLowerCase();
-  const res = await query(env, "SELECT status, files_gz FROM atoms_publishes WHERE slug = ?", [clean]);
+  const res = await query(env, "SELECT project_id, status, files_gz FROM atoms_publishes WHERE slug = ?", [clean]);
   const row = res.rows[0];
   if (!row) return null;
-  return { status: row.status, files: filesFromGz(row.files_gz) };
+  return { project_id: row.project_id, status: row.status, files: filesFromGz(row.files_gz) };
+}
+
+export async function getProjectMetaById(env, pid) {
+  const res = await query(env, "SELECT data FROM atoms_projects WHERE id = ?", [pid]);
+  const row = res.rows[0];
+  if (!row) return null;
+  try {
+    return JSON.parse(row.data);
+  } catch (_error) {
+    return null;
+  }
+}
+
+async function pickImportProjectId(env, userId, requested, overwrite) {
+  const replacement = () => "p_" + randomHex(5);
+  if (typeof requested !== "string" || !PROJECT_ID_RE.test(requested)) return { id: replacement(), warning: null };
+  const res = await query(env, "SELECT id, user_id FROM atoms_projects WHERE id = ?", [requested]);
+  const row = res.rows[0];
+  if (!row) return { id: requested, warning: null };
+  if (row.user_id === userId && overwrite) {
+    return { id: requested, warning: { code: "overwritten", message: `已覆盖同账号下的项目 ${requested}` }, overwrite: true };
+  }
+  // Keep the import usable on ID collision without touching somebody else's project.
+  for (let i = 0; i < 20; i += 1) {
+    const candidate = replacement();
+    const exists = await query(env, "SELECT 1 AS x FROM atoms_projects WHERE id = ?", [candidate]);
+    if (!exists.rows.length) {
+      return { id: candidate, warning: { code: "id_remapped", message: `项目 ID ${requested} 已被占用，导入为新 ID ${candidate}` } };
+    }
+  }
+  throw new EngineError("无法分配新的项目 ID", "store_error", 500);
+}
+
+function freeImportSlug(desired, pid) {
+  try {
+    return { slug: validatePublishSlug(desired), remapped: false };
+  } catch (_error) {
+    return { slug: "app-" + pid.replace(/^p_/, "").slice(0, 8), remapped: true };
+  }
+}
+
+function safeImportTime(value, fallback) {
+  const text = String(value || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(text)) return text.slice(0, 32);
+  return fallback;
+}
+
+// Import a locally generated project (migration helper). Keeps the project ID
+// when free, restores version snapshots, cloud schema, team artifacts/messages
+// and (only when provided explicitly) the published snapshot/status. Local-only
+// artifacts such as deploy/, integrations.json or cloud.sqlite3 are never sent
+// or stored; runtime data for the imported project starts empty.
+export async function importProject(env, userId, payload, base) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new EngineError("导入数据格式不正确", "invalid_import", 400);
+  }
+  const metaIn = payload.meta && typeof payload.meta === "object" && !Array.isArray(payload.meta) ? payload.meta : {};
+  const overwrite = Boolean(payload.overwrite);
+  const pick = await pickImportProjectId(env, userId, payload.id || metaIn.id || payload.project_id, overwrite);
+  const pid = pick.id;
+  const warnings = pick.warning ? [pick.warning] : [];
+  const stamp = nowIso();
+  const title = String(payload.title || metaIn.title || "未命名项目").trim().slice(0, 60) || "未命名项目";
+
+  const rawFiles = payload.files && typeof payload.files === "object" && !Array.isArray(payload.files) ? payload.files : {};
+  let files = {};
+  let version = Math.max(0, Math.trunc(Number(payload.version ?? metaIn.version) || 0));
+  if (Object.keys(rawFiles).length) {
+    files = validateFiles(rawFiles);
+    if (!files["index.html"]) throw new EngineError("导入项目缺少入口文件 index.html", "invalid_import", 400);
+    if (version < 1) version = 1;
+  }
+
+  // Version snapshots: [{ version, label, created_at, files }]
+  const versionsIn = Array.isArray(payload.versions) ? payload.versions : [];
+  const versions = [];
+  const versionMap = new Map();
+  for (const item of versionsIn.slice(-MAX_VERSIONS)) {
+    if (!item || typeof item !== "object") continue;
+    const v = Math.trunc(Number(item.version));
+    if (!Number.isFinite(v) || v < 1 || versionMap.has(v)) continue;
+    const raw = item.files && typeof item.files === "object" && !Array.isArray(item.files) ? item.files : null;
+    if (!raw || !Object.keys(raw).length) continue;
+    const clean = validateFiles(raw);
+    if (!clean["index.html"]) continue;
+    const label = String(item.label || `版本 v${v}`).slice(0, 80) || `版本 v${v}`;
+    const created = safeImportTime(item.created_at, stamp);
+    versionMap.set(v, { version: v, label, created_at: created });
+    versions.push({ version: v, label, created_at: created, files: clean });
+  }
+  if (Object.keys(files).length) {
+    if (!versionMap.has(version)) {
+      let label = "导入的当前版本";
+      for (const entry of Array.isArray(metaIn.versions) ? metaIn.versions : []) {
+        if (Number(entry && entry.version) === version && entry.label) {
+          label = String(entry.label).slice(0, 80);
+          break;
+        }
+      }
+      const created = safeImportTime(metaIn.updated_at, stamp);
+      versionMap.set(version, { version, label, created_at: created });
+      versions.push({ version, label, created_at: created, files });
+    } else {
+      // The current site files are authoritative for the current version.
+      const entry = versions.find((v) => v.version === version);
+      entry.files = files;
+    }
+    versions.sort((a, b) => a.version - b.version);
+    while (versions.length > MAX_VERSIONS) versions.shift();
+    version = versions[versions.length - 1].version;
+  } else if (versions.length) {
+    versions.sort((a, b) => a.version - b.version);
+    while (versions.length > MAX_VERSIONS) versions.shift();
+    version = versions[versions.length - 1].version;
+    files = versions[versions.length - 1].files;
+  }
+
+  let cloud = null;
+  if (metaIn.cloud && typeof metaIn.cloud === "object" && !Array.isArray(metaIn.cloud)) {
+    cloud = normalizeCloudSchema(metaIn.cloud, metaIn.cloud.app_name || title);
+  }
+  const engine = metaIn.engine && typeof metaIn.engine === "object" && !Array.isArray(metaIn.engine) ? metaIn.engine : { type: "none" };
+  const artifacts = metaIn.artifacts && typeof metaIn.artifacts === "object" && !Array.isArray(metaIn.artifacts) ? metaIn.artifacts : {};
+  const workflowIn = metaIn.workflow && typeof metaIn.workflow === "object" && !Array.isArray(metaIn.workflow) ? metaIn.workflow : {};
+  const workflow = { stage: "idle", plan_approved: false, last_mode: null, ...workflowIn };
+  const messages = Array.isArray(metaIn.messages)
+    ? metaIn.messages.filter((m) => m && typeof m === "object" && !Array.isArray(m)).slice(-MAX_MESSAGES)
+    : [];
+  const createdAt = safeImportTime(metaIn.created_at, stamp);
+  const updatedAt = safeImportTime(metaIn.updated_at, createdAt);
+  const meta = {
+    id: pid,
+    title,
+    created_at: createdAt,
+    updated_at: updatedAt,
+    version,
+    versions: versions.map((v) => ({ version: v.version, label: v.label, created_at: v.created_at })),
+    messages,
+    engine,
+    artifacts,
+    cloud,
+    workflow,
+    publish: null,
+    publish_history: [],
+  };
+
+  // Optional live snapshot (only present when the caller explicitly opts in).
+  const publishIn = payload.publish && typeof payload.publish === "object" && !Array.isArray(payload.publish) ? payload.publish : null;
+  let publishFiles = null;
+  let publishSlug = null;
+  if (publishIn) {
+    const pubRaw = publishIn.files && typeof publishIn.files === "object" && !Array.isArray(publishIn.files) ? publishIn.files : null;
+    if (!pubRaw || !Object.keys(pubRaw).length) {
+      throw new EngineError("导入的发布快照缺少文件", "invalid_import", 400);
+    }
+    publishFiles = validateFiles(pubRaw);
+    if (!publishFiles["index.html"]) throw new EngineError("导入的发布快照缺少入口文件 index.html", "invalid_import", 400);
+    const desiredSlug = String(publishIn.slug || "").trim().toLowerCase();
+    const slugPick = freeImportSlug(desiredSlug, pid);
+    publishSlug = slugPick.slug;
+    if (slugPick.remapped) {
+      warnings.push({ code: "slug_remapped", message: `站点地址 ${desiredSlug || "(空)"} 不合法，已改为 ${publishSlug}` });
+    }
+    let owner = await slugOwner(env, publishSlug);
+    let attempt = 0;
+    while (owner && owner !== pid) {
+      attempt += 1;
+      const tail = "-" + pid.replace(/^p_/, "").slice(0, 4) + attempt;
+      publishSlug = publishSlug.slice(0, 30 - tail.length).replace(/-+$/, "") + tail;
+      owner = await slugOwner(env, publishSlug);
+      if (attempt === 1) {
+        warnings.push({ code: "slug_remapped", message: `站点地址 ${desiredSlug} 已被占用，已改为 ${publishSlug}` });
+      }
+    }
+    const status = ["live", "paused", "unpublished"].includes(publishIn.status) ? publishIn.status : "live";
+    const liveVersion = Math.max(1, Math.trunc(Number(publishIn.live_version ?? version) || version || 1));
+    const publishedAt = safeImportTime(publishIn.published_at, updatedAt);
+    meta.publish = {
+      slug: publishSlug,
+      status,
+      live_version: liveVersion,
+      live_title: String(publishIn.live_title || title).slice(0, 80) || title,
+      published_at: publishedAt,
+      updated_at: safeImportTime(publishIn.updated_at, publishedAt),
+    };
+    meta.publish_history = [];
+  }
+
+  const filesBlob = gzJson(files);
+  const statements = [];
+  if (pick.overwrite) {
+    statements.push(["DELETE FROM atoms_versions WHERE project_id = ?", [pid]]);
+    statements.push(["DELETE FROM atoms_publish_versions WHERE project_id = ?", [pid]]);
+    statements.push(["DELETE FROM atoms_publishes WHERE project_id = ?", [pid]]);
+    for (const table of CLOUD_DATA_TABLES) statements.push([`DELETE FROM ${table} WHERE project_id = ?`, [pid]]);
+    statements.push(["DELETE FROM atoms_projects WHERE id = ? AND user_id = ?", [pid, userId]]);
+  }
+  statements.push([
+    "INSERT INTO atoms_projects(id, user_id, title, data, files_gz, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+    [pid, userId, meta.title, JSON.stringify(meta), filesBlob, meta.created_at, meta.updated_at],
+  ]);
+  for (const v of versions) {
+    statements.push([
+      "INSERT INTO atoms_versions(project_id, version, label, created_at, files_gz) VALUES (?,?,?,?,?)",
+      [pid, v.version, v.label, v.created_at, gzJson(v.files)],
+    ]);
+  }
+  if (publishFiles && publishSlug) {
+    statements.push([
+      "INSERT INTO atoms_publishes(slug, project_id, user_id, status, files_gz, updated_at) VALUES (?,?,?,?,?,?)",
+      [publishSlug, pid, userId, meta.publish.status, gzJson(publishFiles), meta.publish.updated_at],
+    ]);
+  }
+  try {
+    await batch(env, statements);
+  } catch (error) {
+    if (/UNIQUE/i.test(String(error && error.message))) {
+      throw new EngineError("导入冲突：站点地址或项目 ID 已被占用，请重试", "import_conflict", 409);
+    }
+    throw error;
+  }
+  return {
+    ok: true,
+    project: projectDetail(meta, files, base),
+    import: {
+      requested_id: payload.id || metaIn.id || null,
+      id: pid,
+      versions: versions.map((v) => v.version),
+      cloud_enabled: Boolean(cloud && cloud.enabled),
+      publish_slug: publishSlug,
+      publish_status: meta.publish ? meta.publish.status : null,
+    },
+    warnings,
+  };
 }
 
 // Small utility reused by tests / routes.

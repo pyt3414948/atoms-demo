@@ -104,7 +104,7 @@ function renderAuth(root, initialMode = "login") {
             </div>
           </div>
           <h1 class="auth-title">${mode === "login" ? "登录你的账号" : "创建账号"}</h1>
-          <p class="auth-sub">项目与配置按账号保存在云端（Turso），登录后才能使用工作台。云端一期提供内置演示引擎、项目生成、预览、导出与基础发布。</p>
+          <p class="auth-sub">项目与配置按账号保存在云端（Turso），登录后才能使用工作台。云端二期提供内置演示引擎、项目生成、预览、导出、完整发布生命周期与项目级 Atoms Cloud 运行时；真实 LLM、Vercel 集成与外部 Turso 同步将在三期开放。</p>
           <div class="auth-tabs" role="tablist" aria-label="登录或注册">
             <button type="button" role="tab" class="${mode === "login" ? "is-active" : ""}" data-auth-tab="login" aria-selected="${mode === "login"}">登录</button>
             <button type="button" role="tab" class="${mode === "register" ? "is-active" : ""}" data-auth-tab="register" aria-selected="${mode === "register"}">注册</button>

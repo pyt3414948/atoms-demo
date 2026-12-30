@@ -1,13 +1,13 @@
 # Atlas CRM + Atoms Demo 平台 · 腾讯云 CloudBase HTTP 云函数版（Node.js 24 / 云函数 V2）
 
-同一个 CloudBase 云函数同时提供两部分：**`/` 是 Atlas CRM 客户管理**，**`/builder/` 是完整 Atoms Demo 平台的一期在线 MVP**（多用户注册登录、项目/设置按用户隔离、演示引擎生成、预览、发布与导出）。整个后端只有一个 Node.js 标准库 HTTP 服务 `server.mjs`：用 `node:http` 监听 `0.0.0.0:9000`，按路径把请求分发给共享的纯 JS Atlas CRM 运行时 `worker.mjs`（`/` 及 `/api/atoms` 等）或平台后端 `builder.mjs`（`/builder` 前缀），同时流式透传 SSE 生成事件。所有业务数据保存在你的真实 **Turso** 数据库。
+同一个 CloudBase 云函数同时提供两部分：**`/` 是 Atlas CRM 客户管理**，**`/builder/` 是完整 Atoms Demo 平台的二期在线版**（多用户注册登录、项目/设置按用户隔离、演示引擎生成、预览、完整发布生命周期与项目级 Atoms Cloud 多项目运行时）。整个后端只有一个 Node.js 标准库 HTTP 服务 `server.mjs`：用 `node:http` 监听 `0.0.0.0:9000`，按路径把请求分发给共享的纯 JS Atlas CRM 运行时 `worker.mjs`（`/` 及 `/api/atoms` 等）或平台后端 `builder.mjs`（`/builder` 前缀），同时流式透传 SSE 生成事件。所有业务数据保存在你的真实 **Turso** 数据库。
 
 > **为什么是 Node.js 24**：新建的 CloudBase 环境使用 **云函数 V2**，官方只支持 **Node.js 24**（`Nodejs24.11` / `Nodejs24.14`），不再支持 Python 等运行时；所以本包不再使用 Python，而是复用 `cloudflare/atlas-crm/src/worker.js` 这份纯 JS 运行时（WebCrypto SHA-256/PBKDF2、Fetch API 访问 Turso），并用原生 JS 重写了平台后端（零 npm 依赖、无构建步骤）。
 >
 > **当前状态（2026-12-30）**：
 > - `/` Atlas CRM 已部署到用户的 **CloudBase 云函数 V2 免费体验版环境**并实测通过：`/healthz` 返回 `{"ok":true,"service":"atlas-crm","runtime":"cloudbase","database":"turso"}`，用户已通过云端默认地址完成登录与数据写入。**线上 Turso 中已有真实用户、会话与线索数据。**
-> - `/builder/` 平台一期已在本仓库完成实现，并在本机使用**独立的临时模拟 Turso（node:sqlite，未接触线上库）**通过离线接口测试 98/98 与无头 Edge 浏览器端到端 23/23。**需要把重新构建的 zip 重新上传覆盖现有 `atlas-crm` 云函数后，云端 `/builder/` 才会生效**；本仓库不会预先声称它已在云端验证。
-> - 之前生成的 Python 版 zip、硬编码 V1 绝对路径的旧 zip 均已作废；当前 `dist/atlas-crm-cloudbase.zip`（约 303 KB）为包含 `/` CRM 与 `/builder/` 平台一期的 V2 版本。
+> - `/builder/` 平台一期（在线 MVP）已由用户上传 zip 覆盖云函数并在云端生效；**二期**（完整发布生命周期、项目级 Atoms Cloud 多项目运行时、本地 4 个项目迁移）已在本仓库完成实现，并在本机使用**独立的临时模拟 Turso（node:sqlite，未接触线上库）**通过离线接口测试（一期回归 98/98、二期 153/153）与无头 Edge 浏览器端到端 32/32。**需要把重新构建的 zip 重新上传覆盖现有 `atlas-crm` 云函数后，云端二期才会生效**；本仓库不会预先声称二期已在云端验证。
+> - 之前生成的 Python 版 zip、硬编码 V1 绝对路径的旧 zip 均已作废；当前 `dist/atlas-crm-cloudbase.zip`（约 321 KB）为包含 `/` CRM 与 `/builder/` 平台二期的 V2 版本。
 
 ## 目录
 
@@ -17,8 +17,10 @@ cloudbase/atlas-crm/
 ├─ scf_bootstrap              # 启动脚本（#!/bin/bash、LF；按云函数 V2 方式用 PATH 中的 node 启动 server.mjs，带 /var/lang 回退探测）
 ├─ worker.mjs                 # （构建产物）Atlas CRM 运行时 + 内嵌静态页面，由 cloudflare/atlas-crm/src/worker.js 生成
 ├─ builder.mjs                # Atoms Demo 平台后端：/builder 路由、多用户认证 Cookie、SSE 生成、预览、发布、静态资源
-├─ builder-store.mjs          # 平台存储层：Turso /v2/pipeline、PBKDF2 认证、atoms_* 表、项目/版本/发布存储
-├─ builder-engine.mjs         # 离线演示引擎/模板渲染/安全扫描/ZIP 导出（与 Python 版行为对齐）
+├─ builder-store.mjs          # 平台存储层：Turso /v2/pipeline、PBKDF2 认证、atoms_* 表、项目/版本/发布/导入存储
+├─ builder-cloud.mjs          # 二期项目级 Atoms Cloud 运行时：auth / collections / storage / api-keys / events / 模拟支付
+├─ builder-engine.mjs         # 离线演示引擎/模板渲染/安全扫描/ZIP 导出/云 Schema（与 Python 版行为对齐）
+├─ migrate-local.mjs          # 运维脚本（不打包进 zip）：把本地 data/projects 的 4 个项目经平台 API 导入（默认 dry-run）
 ├─ builder-assets.mjs         # （构建产物）由 Python app.catalog/team/verify/generator/settings_store 烘焙的模板与配置数据
 ├─ builder-static.mjs         # （构建产物）由 static/ 前端文件烘焙的内嵌静态资源（text/base64）
 ├─ package.json               # ESM 标记（无任何 npm 依赖）
@@ -37,14 +39,15 @@ cloudbase/atlas-crm/
 dist/atlas-crm/                    # 云函数代码目录（上传 zip 时根目录直接是这些文件）
   scf_bootstrap                    # 权限 0755，LF 行尾（856 B）
   package.json
-  server.mjs                       # 约 5 KB
+  server.mjs                       # 约 6 KB
   worker.mjs                       # 约 181 KB（内嵌 CRM 静态页面 + 运行时）
   builder-assets.mjs               # 约 383 KB
-  builder-engine.mjs               # 约 85 KB
-  builder-static.mjs               # 约 451 KB
-  builder-store.mjs                # 约 46 KB
-  builder.mjs                      # 约 30 KB
-dist/atlas-crm-cloudbase.zip       # 可直接上传控制台的压缩包（约 303 KB）
+  builder-cloud.mjs                # 约 40 KB
+  builder-engine.mjs               # 约 96 KB
+  builder-static.mjs               # 约 452 KB
+  builder-store.mjs                # 约 62 KB
+  builder.mjs                      # 约 35 KB
+dist/atlas-crm-cloudbase.zip       # 可直接上传控制台的压缩包（约 321 KB）
 ```
 
 ## 架构与安全
@@ -53,16 +56,17 @@ dist/atlas-crm-cloudbase.zip       # 可直接上传控制台的压缩包（约 
 | --- | --- |
 | 静态页面 | `worker.mjs` 内嵌五个已发布静态文件（HTML/JS/CSS/SVG），只按精确路径返回；其他路径一律 404，不会暴露 `server.mjs`、`worker.mjs`、`package.json`、`scf_bootstrap` 或任何配置 |
 | 云运行时 | `/api/atoms?p=<runtime path>`，与 Vercel / Render / Cloudflare 版的认证、集合 CRUD、事件、API Key、模拟支付一致 |
-| 数据库 | 真实 Turso（`libsql://` 自动转为 `https://`，走 SQL-over-HTTP `/v2/pipeline`），首次调用自动建 8 张表 |
+| 数据库 | 真实 Turso（`libsql://` 自动转为 `https://`，走 SQL-over-HTTP `/v2/pipeline`），首次调用自动建 CRM 8 张表与平台 `atoms_*` 表（7 张平台表 + 8 张 `atoms_cloud_*` 运行时表） |
 | 凭证 | 只从云函数环境变量 `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` 读取，不写进代码、配置、zip 或仓库；`build.py` 在打包前会扫描是否误嵌入凭证 |
 | 入口 | `scf_bootstrap` 按云函数 V2 官方示例通过 PATH 中的 `node` 启动 `server.mjs`（`command -v node`；找不到时再回退探测 `/var/lang/node*/bin/node`），不硬编码 V1 的 `/var/lang/node24/bin/node`；设置 `HOST=0.0.0.0`、`PORT=9000`；`server.mjs` 只使用 Node 内置模块 `node:http`，**没有任何 npm 依赖**，无需安装依赖 |
-| 健康检查 | `GET /healthz`（CRM）不访问 Turso，返回 `{"ok":true,"service":"atlas-crm","runtime":"cloudbase","database":"turso"}`；`GET /builder/api/health`（平台）返回 `service: "atoms-builder"`、`phase: 1`、`engine: "demo"`、`auth: "multi-user"`，未配置 Turso 时 `database: "unconfigured"` |
+| 健康检查 | `GET /healthz`（CRM）不访问 Turso，返回 `{"ok":true,"service":"atlas-crm","runtime":"cloudbase","database":"turso"}`；`GET /builder/api/health`（平台）返回 `service: "atoms-builder"`、`phase: 2`、`engine: "demo"`、`auth: "multi-user"`、`project_cloud: true`，未配置 Turso 时 `database: "unconfigured"` |
 | 平台入口 | `/builder`（308 重定向到 `/builder/`）挂载完整 Atoms Demo 平台；`/` 保持 Atlas CRM 不变；静态资源从 `builder-static.mjs` 提供，不暴露服务端源码 |
 | 平台认证 | 多用户邮箱注册/登录（PBKDF2-SHA256 120k 迭代），HttpOnly Cookie `atoms_session; Path=/builder; SameSite=Lax`（`x-forwarded-proto: https` 时追加 `Secure`），同时兼容 `Authorization: Bearer`；密码与令牌均只存哈希，Cookie 只作用于 `/builder`，不影响 `/` CRM |
-| 平台存储 | 与 CRM 共用同一个真实 Turso 库，但**只读写 `atoms_` 前缀的新表**：`atoms_users`、`atoms_sessions`、`atoms_settings`、`atoms_projects`、`atoms_versions`、`atoms_publishes`、`atoms_publish_versions`；首次平台请求自动建表，绝不改动 CRM 现有 8 张表 |
-| 平台运行 | 离线演示引擎（7 套模板 + 修改品牌名/主题色）、SSE 生成与取消、项目 CRUD/历史版本恢复/导出 ZIP、仅所有者可访问的预览、发布检查/安全扫描/历史回滚/暂停/恢复/取消发布、公开 `/builder/p/<slug>/`（未知 404，暂停/下线 410） |
+| 平台存储 | 与 CRM 共用同一个真实 Turso 库，但**只读写 `atoms_` 前缀的新表**：平台表 `atoms_users`、`atoms_sessions`、`atoms_settings`、`atoms_projects`、`atoms_versions`、`atoms_publishes`、`atoms_publish_versions`，以及项目级云运行时表 `atoms_cloud_users`、`atoms_cloud_sessions`、`atoms_cloud_records`、`atoms_cloud_events`、`atoms_cloud_objects`、`atoms_cloud_api_keys`、`atoms_cloud_orders`、`atoms_cloud_subscriptions`（均带 `project_id` 按项目隔离）；首次平台/运行时请求自动建表，绝不改动 CRM 现有 8 张无前缀表 |
+| 平台运行 | 离线演示引擎（7 套模板 + 修改品牌名/主题色）、SSE 生成与取消、项目 CRUD/历史版本恢复/导出 ZIP、仅所有者可访问的预览、发布检查/安全扫描/历史回滚/暂停/恢复/取消发布、公开 `/builder/p/<slug>/`（未知 404，暂停/下线 410）；预览与发布 HTML 自动注入 `window.__ATOMS_PROJECT__`、`window.__ATOMS_RUNTIME_API__` 与 `/builder/runtime/sdk.js` |
+| 项目级云运行时 | 预览 `/builder/runtime/preview/<pid>/api/...`（平台登录且仅所有者，校验平台 Cookie）与发布 `/builder/runtime/p/<slug>/api/...`（仅 live 公开，paused/unpublished 410，未知 404）；语义对齐 `app/cloud.py`：注册/登录/会话、集合 CRUD 与字段校验、owner/admin 权限、API Key 与 read/write scopes、对象存储、事件、模拟支付 |
 
-云端仍不提供对象存储（`/storage` 返回 HTTP 501 `storage_remote_unsupported`），支付为模拟；业务数据（用户、会话、线索等）全部在真实 Turso。平台一期同样不伪装能力：真实 LLM、项目级 Atoms Cloud 运行时、Vercel 部署与项目 Turso 同步均未接入（详见下方 `/builder` 章节）。
+云端 CRM 仍不提供 `/storage` 对象存储（返回 HTTP 501 `storage_remote_unsupported`），支付为模拟；业务数据（用户、会话、线索等）全部在真实 Turso。平台二期已接入项目级 Atoms Cloud 运行时（对象以 base64 存 `atoms_cloud_objects`，单文件 ≤ 2 MB、每项目总量 ≤ 30 MB；支付为模拟）；仍不伪装能力：真实 LLM、Vercel 部署与项目 Turso 同步留待三期（详见下方 `/builder` 章节）。
 
 ## 免费体验版与云函数 V2 限制（请以控制台实际显示为准）
 
@@ -88,7 +92,7 @@ cd D:\project\metaGpt\atoms-demo
 py -3.11 cloudbase\atlas-crm\build.py
 ```
 
-产物为 `cloudbase\atlas-crm\dist\atlas-crm-cloudbase.zip`（约 303 KB，根目录直接是 `scf_bootstrap`、`package.json`、`server.mjs`、`worker.mjs`、`builder.mjs`、`builder-store.mjs`、`builder-engine.mjs`、`builder-assets.mjs`、`builder-static.mjs`，没有嵌套父目录；`scf_bootstrap` 在 zip 内权限 0755、LF 行尾，使用 V2 运行时 PATH 中的 `node` 启动）。修改 `static/` 前端、`render/atlas-crm/` 页面、`cloudflare/atlas-crm/src/worker.js`、`builder-*.mjs` 或 Python 侧模板/引擎数据后，都需要重新运行 `build.py` 再上传。构建只需本机 Python 3.11，**不需要本机安装 Node.js**；`build.py` 会校验 zip 内关键文件与导出标记，并拒绝打包 `.secrets` 中的凭证。
+产物为 `cloudbase\atlas-crm\dist\atlas-crm-cloudbase.zip`（约 321 KB，根目录直接是 `scf_bootstrap`、`package.json`、`server.mjs`、`worker.mjs`、`builder.mjs`、`builder-store.mjs`、`builder-cloud.mjs`、`builder-engine.mjs`、`builder-assets.mjs`、`builder-static.mjs`，没有嵌套父目录；`scf_bootstrap` 在 zip 内权限 0755、LF 行尾，使用 V2 运行时 PATH 中的 `node` 启动；`migrate-local.mjs` 是仓库运维脚本，不打包进 zip）。修改 `static/` 前端、`templates/`、`render/atlas-crm/` 页面、`cloudflare/atlas-crm/src/worker.js`、`builder-*.mjs` 或 Python 侧模板/引擎数据后，都需要重新运行 `build.py` 再上传。构建只需本机 Python 3.11，**不需要本机安装 Node.js**；`build.py` 会校验 zip 内关键文件与导出标记，并拒绝打包 `.secrets` 中的凭证。
 
 ### 3. 在控制台创建 / 上传云函数
 
@@ -101,8 +105,8 @@ py -3.11 cloudbase\atlas-crm\build.py
    - `TURSO_AUTH_TOKEN`：填 `.secrets\turso_token.txt` 的完整内容。
    - 不要把凭证贴进聊天、截图或提交到 Git。
 6. 创建 / 开启 **HTTP 访问**（公网访问，路径 `/`，鉴权选「免鉴权 / 公开访问」；若使用「HTTP 访问服务」，新增一条路径 `/` 指向 `atlas-crm` 函数）。
-7. 打开控制台给出的默认访问地址：`/` 应看到 Atlas CRM 登录页，`/builder/` 应看到 Atoms Demo 平台的登录/注册页。可先访问 `GET https://<你的地址>/healthz`（预期 `runtime: "cloudbase"`、`database: "turso"`）与 `GET https://<你的地址>/builder/api/health`（预期 `service: "atoms-builder"`、`phase: 1`、`database: "turso"`）。
-8. 用浏览器注册 CRM 账号（首个注册用户为 owner / 管理员）并添加线索，确认写入真实 Turso；再到 `/builder/` 注册平台账号（首个平台用户为 owner）生成一个演示项目并刷新，确认平台数据独立写入 `atoms_*` 表。
+7. 打开控制台给出的默认访问地址：`/` 应看到 Atlas CRM 登录页，`/builder/` 应看到 Atoms Demo 平台的登录/注册页。可先访问 `GET https://<你的地址>/healthz`（预期 `runtime: "cloudbase"`、`database: "turso"`）与 `GET https://<你的地址>/builder/api/health`（预期 `service: "atoms-builder"`、`phase: 2`、`project_cloud: true`、`database: "turso"`）。
+8. 用浏览器注册 CRM 账号（首个注册用户为 owner / 管理员）并添加线索，确认写入真实 Turso；再到 `/builder/` 注册平台账号（首个平台用户为 owner）生成一个演示项目并刷新，确认平台数据独立写入 `atoms_*` 表。可用 `atlas-crm` 模板验证项目级云运行时：预览中注册登录并新增线索，发布后访问 `/builder/p/<slug>/` 用同一账号登录应看到同一条数据。
 
 > **给已部署环境的更新方式**：无需新建云函数，也不要重置环境变量或清理数据库。重新运行 `build.py` 后，在现有 `atlas-crm` 云函数上重新上传 `dist\atlas-crm-cloudbase.zip` 覆盖旧代码即可；原有 `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` 与 HTTP 访问路径 `/` 保持不变。更新后先访问 `/healthz` 确认 CRM 正常，再访问 `/builder/api/health` 与 `/builder/` 验证平台。**不要因为更新而清空 Turso：线上已有真实 Atlas CRM 数据，禁止运行 `test-smoke.mjs`、禁止清表或重置。**
 >
@@ -133,40 +137,63 @@ py -3.11 cloudbase/atlas-crm/deploy.py
 tcb fn deploy atlas-crm --force --deployMode cos --config-file <本地配置路径> --cwd cloudbase/atlas-crm
 ```
 
-## Atoms Demo 平台（`/builder/`，一期在线 MVP）
+## Atoms Demo 平台（`/builder/`，二期）
 
 平台与 Atlas CRM 共用同一个云函数、同一个 Turso 库与同一份 zip，但入口与数据完全隔离：**`/` 仍归 Atlas CRM，`/builder/` 归 Atoms Demo 平台**。
 
-### 已实现（一期）
+### 已实现（一期 + 二期）
 
 - **多用户注册 / 登录**：首次访问 `/builder/` 显示登录/注册页；邮箱 + 密码（≥ 8 位）注册，PBKDF2-SHA256 加盐哈希（120,000 次迭代），会话令牌只存 SHA-256 哈希；第一个注册用户为 `owner`，之后为 `member`。登录态保存在 `atoms_session` Cookie（`Path=/builder; HttpOnly; SameSite=Lax`，HTTPS 下加 `Secure`），接口同时兼容 `Authorization: Bearer <token>`；支持 `/api/auth/register|login|logout|me`。
 - **按用户隔离**：设置、项目、版本、发布记录均按 `user_id` 隔离；访问他人项目、预览、导出、发布接口一律返回 404。公开资源仅包括静态页、模板预览（`/builder/templates/<slug>/…`）与已发布站点（`/builder/p/<slug>/…`）。
-- **项目与模板**：7 套内置模板（含全栈 `atlas-crm`），可创建空白项目；项目列表、详情、重命名、删除、历史版本恢复（最多 12 个版本）、导出 ZIP（纯 JS 生成，无第三方库）。
+- **项目与模板**：7 套内置模板（含全栈 `atlas-crm`），可创建空白项目；项目列表、详情、重命名、删除（级联删除该项目全部 `atoms_cloud_*` 数据）、历史版本恢复（最多 12 个版本）、导出 ZIP（纯 JS 生成，无第三方库）。从模板创建或演示引擎生成 `atlas-crm` 时会自动写入云 Schema（`leads` 集合、`owner_field=owner_id`、需登录）。
 - **演示引擎生成**：`POST /builder/api/generate` 与 `POST /builder/api/projects/:id/generate` 以 SSE 流式返回 `run / project / agent / files / done / cancelled / error` 事件；支持 `build / plan / ask` 模式与 `approve_plan`；支持取消（`POST /api/runs/:runId/cancel`、`POST /api/projects/:id/cancel`，或断开连接触发流取消）。新项目在生成前/中取消或失败会自动清理，不残留空项目。
-- **预览**：`/builder/preview/:pid/…` 需登录且仅项目所有者可访问，直接从项目文件表读取返回；预览与发布都不注入 `window.Atoms` SDK。`atlas-crm` 模板在预览中显示模板说明与「以本地演示模式体验界面」入口（localStorage 演示，无云数据库）。
-- **基础发布与安全扫描**：`publish/check`（slug 校验、占用检查、安全扫描）、`publish`（保存独立线上快照，slug 全局唯一）、`pause / resume / unpublish`、`publish/history`、`publish/rollback`。公开地址为 `/builder/p/<slug>/`，未知 404，暂停/取消发布返回 410。发布 URL 与前端前缀一致带 `/builder`。
+- **预览与 HTML 注入**：`/builder/preview/:pid/…` 需登录且仅项目所有者可访问；`.html/.htm` 响应会注入 `window.__ATOMS_PROJECT__ = {id,name}`、`window.__ATOMS_RUNTIME_API__ = "/builder/runtime/preview/<pid>/api"` 与 `<script src="/builder/runtime/sdk.js"></script>`（插在 `</head>` 前，已注入不重复；`/builder/templates/*` 直出不注入）。`atlas-crm` 模板在预览中直接使用真实 Atoms Cloud 运行时注册 / 登录并读写 `leads`；其他无云 Schema 的模板仍以 `window.Atoms` 缺失时的浏览器 localStorage 模式运行。
+- **完整发布与安全扫描**：`publish/check`（slug 校验、占用检查、安全扫描，含云集合 `public_write` 等风险提示）、`publish`（保存独立线上快照，slug 全局唯一）、`pause / resume / unpublish`、`publish/history`、`publish/rollback`。公开地址为 `/builder/p/<slug>/`，未知 404，暂停/取消发布 410；发布 HTML 注入 `window.__ATOMS_RUNTIME_API__ = "/builder/runtime/p/<slug>/api"` 与 SDK。发布 URL 与前端前缀一致带 `/builder`。
+- **项目级 Atoms Cloud 多项目运行时**（`builder-cloud.mjs`）：每个项目独立数据（`atoms_cloud_*` 均按 `project_id` 隔离），预览与线上共享同一项目数据（恢复代码版本不回滚数据）。接口与 `app/cloud.py` 语义一致：`health`、`auth/register|login|logout|me`（项目内首个用户为 owner，PBKDF2-SHA256 120k 明文 hex 存储）、`auth/api-keys`（`atoms_sk_` 密钥只返回一次，`read/write` scopes 校验，`key_hint`）、`collections/<name>` 字段类型/必填/枚举/邮箱/长度/未知字段校验、`owner_field` 与 owner/admin 隔离、`filter.<field>` 与 `limit`（默认/上限 500）、`storage`（base64 存 Turso，单文件 ≤ 2 MB、每项目 ≤ 30 MB、公开读取 URL、key 正则校验）、`events`（props ≤ 4000）、`payments/orders`（金额计算、`idempotency_key` 重复返回 409 `duplicate_order`）与 `payments/subscriptions`（可取消）——支付明确返回中文「模拟」note，不对应真实 Stripe。未启用云的项目匹配到的云接口返回 400 `cloud_disabled`（例外：`health` 返回 `enabled:false`、`events` GET 摘要可用、`auth/me` 返回 401）。
+- **运行时网关**：`GET /builder/runtime/sdk.js` 公开提供 SDK（支持显式 `window.__ATOMS_RUNTIME_API__`，保留原 `window.__ATOMS_RUNTIME_BASE__` 与 `/runtime/<pid>/api` 默认）；`/builder/runtime/preview/<pid>/api/...` 只读平台 Cookie `atoms_session` 校验平台登录与项目所有者（忽略运行时 `Authorization`，避免项目 Bearer 遮蔽平台 Cookie）；`/builder/runtime/p/<slug>/api/...` 仅发布状态 `live` 时公开可用（未知 slug 404 JSON，paused/unpublished 410 JSON `unpublished`）。
 - **设置**：`GET/PUT /builder/api/settings` 按用户持久化演示引擎、服务商预设（不含 Key）、Temperature、最大输出与最大输入 Tokens；`PUT` 传入 `mode: "llm"` 返回 422 `llm_unavailable`，传入非空 `vercel_token` / `vercel_team` 返回 501 `not_implemented`，不会假装保存成功。
-- **健康检查**：`GET /builder/api/health` 返回 `{ok, service:"atoms-builder", app, version, phase:1, runtime:"cloudbase", engine:"demo", auth:"multi-user", database:"turso"|"unconfigured", time}`。
+- **项目导入接口**：`POST /builder/api/import/project`（需平台登录）供本地迁移脚本使用，保留原项目 ID（空闲时）/版本快照/云 Schema/团队工件/消息，`--with-publish` 时恢复 live 快照与 slug（冲突自动改名并警告），`overwrite: true` 可覆盖同账号同 ID 项目；不导入 `deploy/`、`integrations.json`、`cloud.sqlite3` 等本地产物。
+- **健康检查**：`GET /builder/api/health` 返回 `{ok, service:"atoms-builder", app, version, phase:2, runtime:"cloudbase", engine:"demo", auth:"multi-user", project_cloud:true, database:"turso"|"unconfigured", time}`。
 
-### 一期明确未实现（诚实返回错误 / 界面说明）
+### 本地 4 个项目迁移（`migrate-local.mjs`）
 
-- **真实 LLM 配置与流式调用**：`/api/settings` 接受 `mode: "llm"` 时返回 422；`POST /api/settings/test` 返回 501；前端在云端一期锁定真实 LLM 选项并隐藏测试按钮，`public settings` 带 `cloud_phase: { phase: 1, engine: "demo", llm_enabled: false, deploy_enabled: false, project_cloud_enabled: false, note }`。
-- **项目级 Atoms Cloud 运行时（多项目云后端 / 本地 4 个项目迁移）**：二期接入；当前预览与发布不提供 `window.Atoms`，`atlas-crm` 模板在预览中走本地演示模式。
+`cloudbase/atlas-crm/migrate-local.mjs` 是零依赖 Node 运维脚本（**不打包进 zip**），读取仓库 `data/projects/*/meta.json`、`site/`、`versions/`，忽略 `deploy/`、`integrations.json`、`cloud.sqlite3`、`__pycache__`，默认只做 dry-run（不连接目标、不写入）：
+
+```bash
+# 1) dry-run：查看 4 个项目的版本/云/发布状态与请求体大小（不联网）
+node cloudbase/atlas-crm/migrate-local.mjs
+
+# 2) 写入线上平台（需要目标平台的已有账号；密码建议用环境变量传入，避免留在 shell 历史）
+ATOMS_EMAIL="you@example.com" ATOMS_PASSWORD="..." \
+  node cloudbase/atlas-crm/migrate-local.mjs \
+  --target "https://<你的 CloudBase 默认域名>" --with-publish --apply
+```
+
+- 脚本只调用 `/builder/api/auth/login`、`/api/auth/me`、`/api/import/project`，**不访问 CRM 表、不读取 `.secrets/`**；目标必须是 `https://`（仅本机模拟允许 `http://localhost` / `http://127.0.0.1`）。
+- 不加 `--with-publish` 时不恢复本地发布状态（导入后为未发布）；加 `--with-publish` 时 `p_9211f66694` 的 live 快照与 slug `atlas-crm-pyt3414948` 会一并恢复（slug 被占用则自动加后缀并在输出中警告）。
+- 4 个本地项目都很小（每个请求体 < 200 KB），不会触及云函数 2 MB 请求体上限；导入后运行时数据从空开始（本地 `cloud.sqlite3` 不迁移）。
+- 重复导入默认遇到同 ID 冲突会分配新 ID 并提示；`--overwrite` 覆盖同账号下的同 ID 项目；`--only <id,...>` 可只迁移指定项目。`--target` 写到 `/builder` 前缀会自动处理。
+
+### 二期明确未实现（诚实返回错误 / 界面说明）
+
+- **真实 LLM 配置与流式调用**：`/api/settings` 接受 `mode: "llm"` 时返回 422；`POST /api/settings/test` 返回 501；前端在云端二期锁定真实 LLM 选项并隐藏测试按钮，`public settings` 带 `cloud_phase: { phase: 2, engine: "demo", llm_enabled: false, deploy_enabled: false, project_cloud_enabled: true, project_cloud_runtime: "turso", note }`。
 - **Vercel 部署、项目 Turso 同步 / 模式切换、集成连接测试**：`/api/projects/:id/deploy*`、`/api/integrations/vercel/test` 返回 501 中文提示；发布面板如实显示「暂未接入」。
 - **三期**：真实 LLM 配置与流式调用、生成队列/停止细节增强、Turso 同步、Vercel 集成与完整回归。
+- **对象存储与支付边界**：平台项目运行时对象以 base64 存 Turso（单文件 ≤ 2 MB、每项目 ≤ 30 MB，请求体上限对 `POST …/api/storage` 放宽到 3 MB 以容纳 base64 编码；其他接口仍为 2 MB）；支付为本地模拟（订单直接 `succeeded`、订阅 30 天、不对应真实扣款）。
 - **运行限制**：进行中的生成任务与取消表（`activeRuns` / `busyProjects`）保存在云函数实例内存中，仅在单实例内有效；CloudBase 免费体验版可能出现冷启动、多实例或长连接网关超时，且每月约 3,000 资源点，不建议公开多人长期使用。`scf_bootstrap` 与 `server.mjs` 已按流式 SSE 透传（`flushHeaders`、`setNoDelay`、`res close` 时销毁流触发取消），但实际长连接表现仍需在真实云端实测。
 
 ### 数据库表（均在同一个 Turso 库中，自动创建）
 
-平台新增表全部使用 `atoms_` 前缀，首次平台请求时由 `ensureSchema` 以多语句 pipeline 自动创建；**不会修改、清空或重建 CRM 现有的 `users / sessions / records / events / objects / api_keys / orders / subscriptions` 表**：
+平台新增表全部使用 `atoms_` 前缀，首次平台/运行时请求时由 `ensureSchema` 以多语句 pipeline 自动创建；**不会修改、清空或重建 CRM 现有的 `users / sessions / records / events / objects / api_keys / orders / subscriptions` 表**：
 
 - `atoms_users`（邮箱、PBKDF2 密码哈希、昵称、角色 owner/member）
 - `atoms_sessions`（会话令牌 SHA-256 哈希、过期时间）
 - `atoms_settings`（按用户的设置 JSON）
-- `atoms_projects`（项目元数据、标题、引擎、工作流、团队工件、版本号、发布状态）
+- `atoms_projects`（项目元数据、标题、引擎、工作流、团队工件、版本号、发布状态、云 Schema）
 - `atoms_versions`（项目代码版本快照，最多保留 12 个）
-- `atoms_publishes`（项目当前发布记录：slug、状态、当前线上版本）
+- `atoms_publishes`（项目当前发布记录：slug、状态、线上快照）
 - `atoms_publish_versions`（已发布的线上快照历史，最多保留 10 个，用于回滚）
+- `atoms_cloud_users` / `atoms_cloud_sessions` / `atoms_cloud_records` / `atoms_cloud_events` / `atoms_cloud_objects` / `atoms_cloud_api_keys` / `atoms_cloud_orders` / `atoms_cloud_subscriptions`（项目级 Atoms Cloud 运行时数据，全部带 `project_id`，删除项目时级联清理；对象内容以 base64 存 `data_b64`）
 
 ### 平台接口一览（前缀 `/builder`）
 
@@ -178,10 +205,11 @@ tcb fn deploy atlas-crm --force --deployMode cos --config-file <本地配置路�
 | POST | `/builder/api/auth/register\|login\|logout`、GET `/api/auth/me` | 注册 / 登录 / 登出 / 当前用户 |
 | GET | `/builder/api/bootstrap` | 启动数据：应用信息、当前用户、设置、7 个模板、项目列表 |
 | GET / PUT | `/builder/api/settings` | 读取 / 保存当前用户设置（演示引擎；llm 422、vercel 凭证 501） |
-| POST | `/builder/api/settings/test` | 501（一期不测试真实 LLM） |
+| POST | `/builder/api/settings/test` | 501（云端不测试真实 LLM） |
 | GET | `/builder/api/templates` | 模板列表（含 `/builder/templates/<slug>/index.html` 预览地址） |
 | GET / POST | `/builder/api/projects` | 列出项目 / 创建项目（`{template}` 从模板创建，或 `{title}` 建空白项目） |
-| GET / DELETE | `/builder/api/projects/:id` | 项目详情 / 删除项目 |
+| GET / DELETE | `/builder/api/projects/:id` | 项目详情 / 删除项目（级联清理该项目云运行时数据） |
+| POST | `/builder/api/import/project` | 导入本地项目（迁移脚本使用；可带 `publish` / `overwrite`） |
 | POST | `/builder/api/generate` | 新建项目并 SSE 演示生成 `{prompt, mode, approve_plan}` |
 | POST | `/builder/api/projects/:id/generate` | 在已有项目上 SSE 生成 |
 | POST | `/builder/api/runs/:runId/cancel`、`/api/projects/:id/cancel` | 取消进行中的生成 |
@@ -194,15 +222,20 @@ tcb fn deploy atlas-crm --force --deployMode cos --config-file <本地配置路�
 | GET | `/builder/api/projects/:id/publish/history` | 发布历史 |
 | POST | `/builder/api/projects/:id/publish/rollback` | 回滚线上到历史版本 `{version}` |
 | GET / POST 等 | `/builder/api/projects/:id/deploy*`、`/builder/api/integrations/vercel/test` | 501 `not_implemented`（三期接入，不伪造成功） |
-| GET | `/builder/preview/:pid/…` | 项目实时预览（需登录且为所有者） |
-| GET | `/builder/templates/:slug/…` | 模板默认预览（公开） |
-| GET | `/builder/p/:slug/…` | 已发布站点（公开；未知 404，暂停/取消发布 410） |
+| GET | `/builder/preview/:pid/…` | 项目实时预览（需登录且为所有者；HTML 注入运行时） |
+| GET | `/builder/templates/:slug/…` | 模板默认预览（公开，不注入运行时） |
+| GET | `/builder/p/:slug/…` | 已发布站点（公开；未知 404，暂停/取消发布 410；HTML 注入运行时） |
+| GET | `/builder/runtime/sdk.js` | 运行时 SDK（公开） |
+| ANY | `/builder/runtime/preview/:pid/api/…` | 预览运行时（平台 Cookie 登录且为所有者） |
+| ANY | `/builder/runtime/p/:slug/api/…` | 发布运行时（仅 live 公开；paused/unpublished 410 JSON，未知 404 JSON） |
 
 ### 本地离线验证（模拟 Turso，未接触线上库）
 
-- 构建：`py -3 cloudbase\atlas-crm\build.py` 生成 `dist/atlas-crm/` 与约 303 KB 的 `dist/atlas-crm-cloudbase.zip`；所有产物 `node --check` 通过；zip 内 `scf_bootstrap` 权限 0755、LF 行尾，不含 `.secrets` / `data` / `__pycache__`。
-- 平台接口离线端到端：用便携 Node 22 的 `node:sqlite` 启动本地 `mock-turso.mjs`（实现 `/v2/pipeline`，仅在临时目录创建测试库），启动 `dist/atlas-crm/server.mjs` 并指向 mock Turso，运行 `builder-test.mjs`：**98 项通过，0 失败**。覆盖 `/builder` 重定向、静态资源、健康检查、注册/登录/Cookie/登出/令牌吊销、401、`/api/bootstrap`、设置校验（HTTP 422/501/200）、模板创建、项目 CRUD/重命名/恢复/导出 ZIP、SSE 事件顺序与内容、取消与新项目清理、多用户隔离、发布 check/publish/pause/resume/unpublish/历史/回滚、公开站点 404/410、预览鉴权与越权 404、deploy 501、应用重启后会话与项目持久化、仅新增 `atoms_*` 表且不产生意外表。
-- 平台浏览器端到端：无头 Edge 访问本地 `server.mjs`（同样指向 mock Turso），**23 项通过，0 失败**：未登录显示登录/注册页、注册后落地页 7 个模板 / 默认头像 / `/builder` 前缀资源、账号胶囊、云端设置锁定真实 LLM 并显示一期文案、通过界面 SSE 生成新项目 v1、预览 iframe `/builder/preview/…` 正常渲染、`atlas-crm` 模板预览显示说明与「以本地演示模式体验界面」且无 `window.Atoms` 时以 localStorage 运行 4 条示例线索、发布弹窗 URL 前缀与线上地址均带 `/builder/p/`、公开站点可访问、部署卡片如实显示暂未接入、退出登录/刷新仍停在登录页、重新登录恢复会话、无未捕获前端异常。
+- 构建：`py -3 cloudbase\atlas-crm\build.py` 生成 `dist/atlas-crm/` 与约 321 KB 的 `dist/atlas-crm-cloudbase.zip`；所有产物 `node --check` 通过；zip 内 `scf_bootstrap` 权限 0755、LF 行尾，不含 `.secrets` / `data` / `__pycache__`。
+- 一期回归（`builder-test.mjs`）：**98 项通过，0 失败**。覆盖 `/builder` 重定向、静态资源、健康检查、注册/登录/Cookie/登出/令牌吊销、401、`/api/bootstrap`、设置校验（HTTP 422/501/200）、模板创建、项目 CRUD/重命名/恢复/导出 ZIP、SSE 事件顺序与内容、取消与新项目清理、多用户隔离、发布 check/publish/pause/resume/unpublish/历史/回滚、公开站点 404/410、预览鉴权与越权 404、deploy 501、应用重启后会话与项目持久化、仅新增 `atoms_*` 表且不产生意外表。
+- 二期接口端到端（`builder-phase2-test.mjs`）：**153 项通过，0 失败**。覆盖 SDK 与预览/发布 HTML 注入、模板不注入、预览网关 Cookie 校验（Bearer 不绕过、非所有者 404）、项目级运行时全部接口与状态码（health/schema、注册登录登出 me、首个用户 owner、API Key 与 scopes、集合 CRUD/字段校验/owner 隔离/admin 权限/filter/limit、对象存储上传/公开读取/隔离/重复/删除、事件与汇总、模拟订单与幂等 409、订阅与取消）、2 MB 对象上传与 2 MB 平台请求体 413 边界、发布运行时共享数据与暂停/取消发布 410、未知 slug 404、多项目隔离、未启用云项目 `cloud_disabled` 例外语义、删除项目级联清理云表、4 个本地项目迁移（dry-run、导入、版本/团队工件/云 Schema/live 快照恢复、ID 冲突重映射与 `--overwrite`、导入后线上运行时真实注册与线索 CRUD）。
+- 二期浏览器端到端（`builder-browser-test.mjs`，无头 Edge）：**32 项通过，0 失败**。除一期 UI 流程（注册/登录、落地页 7 模板、SSE 生成、发布、部署卡片 501 提示、退出重登）外，新增：`atlas-crm` 模板预览注入 `window.Atoms` 与预览 API base、界面注册成为 owner 并由运行时写入 4 条示例线索、界面新增客户写入 Turso、刷新预览后会话与线索仍在、发布后线上页面注入发布 API base、线上运行时登录读取共享数据、线上站点注册第二用户为 member 且看不到 owner 线索。
+- Python 侧 `py -3 -m unittest discover -s tests`：17 组测试通过（模板文案与本地版行为未破坏）。
 - **未使用线上/共享 Turso 跑任何平台测试**；线上 CRM 已有真实数据，更新 zip 不会清空数据。
 
 ## 本地验证记录（CRM 历史记录，非云端部署）

@@ -1,4 +1,4 @@
-/* Atoms Cloud local runtime SDK. Injected automatically into preview/published HTML. */
+/* Atoms Cloud runtime SDK. Injected automatically into preview/published HTML. */
 (function () {
   "use strict";
 
@@ -8,8 +8,11 @@
     return;
   }
 
-  var BASE = "/runtime/" + encodeURIComponent(project.id) + "/api";
-  var RUNTIME_OVERRIDE = window.__ATOMS_RUNTIME_BASE__ || "";
+  // Explicit API base injected by the platform (e.g. "/builder/runtime/preview/<pid>/api"
+  // or "/builder/runtime/p/<slug>/api"); otherwise keep the local / runtime default.
+  var EXPLICIT_API = window.__ATOMS_RUNTIME_API__ ? String(window.__ATOMS_RUNTIME_API__).replace(/\/+$/, "") : "";
+  var BASE = EXPLICIT_API || "/runtime/" + encodeURIComponent(project.id) + "/api";
+  var RUNTIME_OVERRIDE = EXPLICIT_API ? "" : (window.__ATOMS_RUNTIME_BASE__ || "");
   var TOKEN_KEY = "atoms_cloud_token_" + project.id;
   var memoryToken = null;
 

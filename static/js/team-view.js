@@ -209,15 +209,15 @@ export function renderTeamView(container, { artifacts, workflow, cloud }) {
         <header><strong>${escapeHtml(c.label || c.name)}</strong><code>${escapeHtml(c.name)}</code><span>${c.owner_field ? "按用户隔离 · owner_field=" + escapeHtml(c.owner_field) : (c.auth_required ? "需要登录" : "公开读取")}</span></header>
         <div class="tv-fields">${(c.fields || []).map((f) => `<span><b>${escapeHtml(f.name)}</b><em>${escapeHtml(f.type)}</em>${f.required ? '<i class="is-required">必填</i>' : ""}${f.options ? `<small>${escapeHtml(f.options.join(" / "))}</small>` : ""}</span>`).join("")}</div>
       </div>`).join("");
-    cards.push(card("cloud", "Bob", "架构师 · Atoms Cloud", "Atoms Cloud 本地后端", "由运行时自动注入 window.Atoms SDK：预览与已发布站点都能真实调用登录、数据集合、对象存储、API Key、支付占位与事件接口。", `
+    cards.push(card("cloud", "Bob", "架构师 · Atoms Cloud", "Atoms Cloud 项目运行时", "由运行时自动注入 window.Atoms SDK：预览与已发布站点都能真实调用登录、数据集合、对象存储、API Key、支付占位与事件接口。", `
       <div class="tv-kv-grid">
         ${kv("身份验证", cloud.auth ? "已开启 · 邮箱注册 / 登录 / 会话令牌 / PBKDF2 哈希 / 服务端 API Key" : "未开启")}
-        ${kv("数据库", "项目目录 cloud.sqlite3 · 记录级权限校验")}
-        ${kv("对象存储", "项目目录 storage/ · 单文件 ≤ 2 MB · 公开读取 URL")}
-        ${kv("部署环境", "预览（site/）与生产（published/，可回滚历史版本）分离")}
+        ${kv("数据库", "本地版为项目 cloud.sqlite3；云端版为 Turso 的 atoms_cloud_* 表 · 按项目隔离 · 记录级权限校验")}
+        ${kv("对象存储", "本地版为项目 storage/；云端版为 Turso base64（单文件 ≤ 2 MB、每项目 ≤ 30 MB）· 公开读取 URL")}
+        ${kv("部署环境", "预览与线上共享同一项目数据；发布快照可回滚历史版本，不影响数据")}
       </div>
       ${colsHtml}
-      <div class="tv-note">${icon("info")}<span>可用能力：认证（register / login / me / logout）、数据集合（Atoms.db）、对象存储（Atoms.storage 上传 / 列表 / 删除 / 公开 URL）、服务端 API Key（Atoms.apiKeys）、本地支付占位（Atoms.payments 订单 / 订阅，不对应真实 Stripe）、事件（Atoms.track）。预览与线上快照共享同一份本地数据库。</span></div>
+      <div class="tv-note">${icon("info")}<span>可用能力：认证（register / login / me / logout）、数据集合（Atoms.db）、对象存储（Atoms.storage 上传 / 列表 / 删除 / 公开 URL）、服务端 API Key（Atoms.apiKeys）、支付占位（Atoms.payments 订单 / 订阅；本地版与云端版均为模拟，不对应真实 Stripe）、事件（Atoms.track）。</span></div>
     `));
   } else if (stage === "built") {
     cards.push(card("cloud", "Bob", "架构师 · 数据持久化", "纯前端 · 无云后端", "该项目不需要登录或服务端数据库，状态保存在浏览器 localStorage。", `

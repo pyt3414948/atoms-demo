@@ -1,4 +1,4 @@
-/* Atlas CRM — full-stack CRM template powered by window.Atoms (Atoms Cloud local runtime) */
+/* Atlas CRM — full-stack CRM template powered by window.Atoms (Atoms Cloud runtime) */
 (function () {
   "use strict";
 
@@ -107,7 +107,7 @@
     $("authForm").hidden = true;
     $("authEyebrow").textContent = "模板预览";
     $("authTitle").textContent = "登录与云数据库等你来体验";
-    $("authSub").textContent = "登录、注册与客户数据由本地 Atoms Cloud 运行时提供。";
+    $("authSub").textContent = "登录、注册与客户数据由 Atoms Cloud 运行时提供。";
   }
 
   async function submitAuth(event) {
@@ -155,7 +155,7 @@
     $("userAvatar").textContent = name.slice(0, 1).toUpperCase();
     $("userRole").textContent = user.role === "owner" ? "团队管理员 · owner" : user.role === "local" ? "本地演示 · localStorage" : "团队成员 · member";
     const local = mode === "local";
-    $("cloudTitle").textContent = local ? "本地演示模式" : "SQLite 云数据库已连接";
+    $("cloudTitle").textContent = local ? "本地演示模式" : "云数据库已连接";
     $("cloudDesc").textContent = local ? "当前数据仅保存在此浏览器的 localStorage，未连接云数据库。" : "客户记录保存在服务端，并按登录账号隔离。";
     $("cloudState").className = "cloud-state" + (local ? " is-local" : "");
     $("cloudState").innerHTML = local ? "<i></i>本地演示" : "<i></i>运行中";

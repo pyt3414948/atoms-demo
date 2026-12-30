@@ -1,4 +1,4 @@
-// Pure offline engine for the Atoms Builder cloud runtime (phase 1).
+// Pure offline engine for the Atoms Builder cloud runtime (phase 2).
 //
 // This module has no network or database access. It renders the bundled
 // templates, builds the deterministic demo team plan, runs the demo
@@ -38,6 +38,124 @@ const TEMPLATE_BY_SLUG = Object.fromEntries(DATA.templates.map((t) => [t.slug, t
 
 export function nowIso() {
   return new Date().toISOString().slice(0, 19) + "+00:00";
+}
+
+// ---------------------------------------------------------------------------
+// Atoms Cloud schema normalization (same rules as app/cloud.py)
+// ---------------------------------------------------------------------------
+export const CLOUD_FIELD_TYPES = new Set(["text", "email", "number", "boolean", "date"]);
+
+function cloudIdent(value, fallback) {
+  let cleaned = String(value == null ? "" : value).trim().replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
+  if (!cleaned) cleaned = fallback;
+  if (/^[0-9]/.test(cleaned)) cleaned = "f_" + cleaned;
+  return cleaned.slice(0, 40);
+}
+
+export function normalizeCloudField(raw, index) {
+  let input = raw;
+  if (typeof input === "string") input = { name: input };
+  if (!input || typeof input !== "object" || Array.isArray(input)) input = { name: `field${index}` };
+  const name = cloudIdent(input.name || `field${index}`, `field${index}`);
+  const label = String(input.label || input.name || name).trim().slice(0, 40) || name;
+  const type = CLOUD_FIELD_TYPES.has(input.type) ? input.type : "text";
+  const field = { name, label, type, required: Boolean(input.required) };
+  if (Array.isArray(input.options) && input.options.length) {
+    const options = input.options.map((item) => String(item).trim().slice(0, 40)).filter(Boolean).slice(0, 12);
+    if (options.length) field.options = options;
+  }
+  return field;
+}
+
+export function normalizeCloudSchema(rawInput, appName = "App") {
+  let raw = rawInput;
+  if (raw === true) {
+    raw = {
+      auth: true,
+      collections: [{ name: "items", label: "记录", fields: [{ name: "title", label: "标题", type: "text", required: true }] }],
+    };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (raw.enabled === false) return null;
+  let collectionsRaw = raw.collections || raw.models || raw.tables || [];
+  if (!Array.isArray(collectionsRaw)) collectionsRaw = [];
+  let auth = Boolean(raw.auth !== undefined ? raw.auth : (raw.authentication !== undefined ? raw.authentication : true));
+  const collections = [];
+  for (let rawCol of collectionsRaw.slice(0, 8)) {
+    if (typeof rawCol === "string") rawCol = { name: rawCol };
+    if (!rawCol || typeof rawCol !== "object" || Array.isArray(rawCol)) continue;
+    const name = cloudIdent(rawCol.name || rawCol.label || "items", `collection${collections.length + 1}`);
+    if (collections.some((item) => item.name === name)) continue;
+    const label = String(rawCol.label || rawCol.name || name).trim().slice(0, 40) || name;
+    let fields = (Array.isArray(rawCol.fields) ? rawCol.fields : []).slice(0, 20)
+      .filter((field) => typeof field === "string" || (field && typeof field === "object" && !Array.isArray(field)))
+      .map((field, idx) => normalizeCloudField(field, idx));
+    if (!fields.length) fields = [{ name: "title", label: "标题", type: "text", required: true }];
+    let ownerField = rawCol.owner_field;
+    if (typeof ownerField === "boolean") ownerField = ownerField ? "owner_id" : null;
+    else if (typeof ownerField === "string" && ownerField.trim()) ownerField = cloudIdent(ownerField, "owner_id");
+    else ownerField = null;
+    let authRequired = Boolean(rawCol.auth_required !== undefined ? rawCol.auth_required : true);
+    if (ownerField) authRequired = true;
+    const publicRead = Boolean(rawCol.public_read) && !ownerField;
+    const publicWrite = Boolean(rawCol.public_write) && !authRequired && !ownerField;
+    collections.push({ name, label, auth_required: authRequired, public_read: publicRead, public_write: publicWrite, owner_field: ownerField, fields });
+  }
+  if (collections.some((col) => col.auth_required)) auth = true;
+  if (!collections.length && !auth) return null;
+  return {
+    enabled: true,
+    app_name: String(appName || raw.app_name || "App").trim().slice(0, 60) || "App",
+    auth,
+    collections,
+    runtime: "atoms-cloud-turso",
+  };
+}
+
+export const CRM_SCHEMA_RAW = {
+  auth: true,
+  collections: [
+    {
+      name: "leads",
+      label: "客户线索",
+      auth_required: true,
+      owner_field: "owner_id",
+      fields: [
+        { name: "name", label: "联系人", type: "text", required: true },
+        { name: "company", label: "公司", type: "text", required: true },
+        { name: "email", label: "邮箱", type: "email" },
+        { name: "phone", label: "电话", type: "text" },
+        { name: "stage", label: "阶段", type: "text", required: true, options: ["新线索", "已联系", "方案报价", "已成交", "已流失"] },
+        { name: "value", label: "预计金额", type: "number" },
+        { name: "next_action", label: "下一步行动", type: "text" },
+        { name: "notes", label: "备注", type: "text" },
+      ],
+    },
+  ],
+};
+
+export function crmSchema(appName = "Atlas CRM") {
+  return normalizeCloudSchema(JSON.parse(JSON.stringify(CRM_SCHEMA_RAW)), appName);
+}
+
+export function genericSchema(appName = "App", label = "业务记录") {
+  return normalizeCloudSchema({
+    auth: true,
+    collections: [
+      {
+        name: "items",
+        label,
+        auth_required: true,
+        owner_field: "owner_id",
+        fields: [
+          { name: "title", label: "标题", type: "text", required: true },
+          { name: "status", label: "状态", type: "text" },
+          { name: "amount", label: "金额 / 数量", type: "number" },
+          { name: "notes", label: "备注", type: "text" },
+        ],
+      },
+    ],
+  }, appName);
 }
 
 function sleep(ms) {
@@ -365,7 +483,7 @@ export function publicTemplates(base = "") {
 // ---------------------------------------------------------------------------
 // Team plan (deterministic demo planning, same as app/team.py)
 // ---------------------------------------------------------------------------
-function storiesFor(profile) {
+function storiesFor(profile, cloudEnabled = false) {
   const features = profile.features || ["核心功能"];
   const stories = [
     {
@@ -381,7 +499,7 @@ function storiesFor(profile) {
     {
       id: "US-3", title: "数据在刷新后仍然保留",
       as_a: "回访用户", want: "关闭或刷新页面后仍能看到之前的操作结果", so_that: "不需要每次重新开始",
-      acceptance: ["用户产生的状态与数据保存在 localStorage 中，刷新页面后保持同步"],
+      acceptance: [cloudEnabled ? "用户数据保存在 Atoms Cloud 服务端数据库（Turso）中，并按登录账号隔离" : "用户产生的状态与数据保存在 localStorage 中，刷新页面后保持同步"],
     },
     {
       id: "US-4", title: "页面具备发布就绪的 SEO 与分享信息",
@@ -407,14 +525,18 @@ export function buildDemoPlan(prompt, spec, cloudSchema = null, mode = "build") 
   const brand = profile.brand;
   const title = profile.title.toLowerCase().includes(String(brand).toLowerCase()) ? profile.title : `${brand} · ${profile.title}`;
   const cloudEnabled = !!(cloudSchema && cloudSchema.enabled);
-  const stack = ["HTML5", "CSS3（Grid / Flex + CSS 变量）", "原生 JavaScript（无构建步骤）", "localStorage 本地持久化"];
+  const stack = [
+    "HTML5", "CSS3（Grid / Flex + CSS 变量）", "原生 JavaScript（无构建步骤）",
+    cloudEnabled ? "Atoms Cloud 运行时（服务端数据库 + 账号隔离）" : "localStorage 本地持久化",
+  ];
+  const cloudCollections = cloudEnabled && Array.isArray(cloudSchema.collections) ? cloudSchema.collections : [];
   const brief = {
     title: profile.title, brand, summary: clip(prompt, 260, profile.problem),
     app_type: profile.app_type, audience: profile.audience, goals: profile.goals,
     constraints: ["桌面、平板与手机端响应式布局", "所有主要按钮与表单必须有真实交互反馈", "不依赖需要 API Key 的外部服务", "代码保持原生 HTML/CSS/JS，可直接预览与导出"],
     quality_rules: ["核心流程可完整走通", "无未完成占位符", "用户输入渲染前进行 HTML 转义", "发布前通过静态验证与安全检查"],
     required_specialists: ["Mike", "Iris", "Emma", "Bob", "Alex", "David", "Sarah", "Adrian"],
-    needs_backend: false, needs_auth: false, needs_data: false,
+    needs_backend: cloudEnabled, needs_auth: Boolean(cloudEnabled && cloudSchema.auth), needs_data: cloudEnabled,
     original_prompt: prompt, workflow_mode: mode,
   };
   const research = {
@@ -430,20 +552,39 @@ export function buildDemoPlan(prompt, spec, cloudSchema = null, mode = "build") 
     problem: profile.problem, goals: profile.goals, users: [profile.audience],
     in_scope: profile.features,
     out_of_scope: profile.out_of_scope || ["真实支付、第三方账号与外部服务集成"],
-    stories: storiesFor(profile),
+    stories: storiesFor(profile, cloudEnabled),
     metrics: ["核心任务完成率", "首屏到核心操作转化率", "回访用户比例"],
     risks: ["首屏信息过载导致价值不清晰", "移动端小屏下核心操作被遮挡", "发布前未完成安全检查导致的合规风险"],
   };
+  const cloudModel = cloudCollections.map((col) => ({
+    name: col.name,
+    label: col.label || col.name,
+    fields: (col.fields || []).map((f) => f.name).join("、"),
+    storage: "Atoms Cloud（服务端数据库）",
+    owner_field: col.owner_field || null,
+  }));
+  const cloudEndpoints = cloudEnabled
+    ? [
+        "POST /auth/register · POST /auth/login · GET /auth/me · POST /auth/logout",
+        ...cloudCollections.map((col) => `/collections/${col.name}（GET / POST）与 /collections/${col.name}/:id（PATCH / DELETE）`),
+      ]
+    : ["无后端 API（纯前端静态应用，状态保存在浏览器）"];
   const architecture = {
-    summary: "采用零构建依赖的原生前端架构，数据保存在浏览器 localStorage，便于立即使用与导出。",
+    summary: cloudEnabled
+      ? "采用零构建依赖的原生前端架构，登录与数据通过项目级 Atoms Cloud 运行时（服务端数据库）持久化，便于立即使用与导出。"
+      : "采用零构建依赖的原生前端架构，数据保存在浏览器 localStorage，便于立即使用与导出。",
     stack,
-    pages: [`index.html — ${profile.title}单页应用`, "styles.css — 设计系统与响应式样式", "app.js — 状态、交互与本地持久化"],
-    modules: ["app.js：集中管理状态与事件委托", "localStorage：保存用户数据", "CSS 变量：统一主题色与圆角 / 阴影"],
-    data_models: profile.local_model || [],
-    api_endpoints: ["无后端 API（纯前端静态应用，状态保存在浏览器）"],
+    pages: [`index.html — ${profile.title}单页应用`, "styles.css — 设计系统与响应式样式", cloudEnabled ? "app.js — 状态、交互与 Atoms Cloud 接入" : "app.js — 状态、交互与本地持久化"],
+    modules: cloudEnabled
+      ? ["app.js：集中管理状态与事件委托", "window.Atoms SDK：认证、集合 CRUD 与账号隔离", "Atoms Cloud 运行时：由平台托管，数据写入本项目独立命名空间"]
+      : ["app.js：集中管理状态与事件委托", "localStorage：保存用户数据", "CSS 变量：统一主题色与圆角 / 阴影"],
+    data_models: cloudEnabled ? cloudModel : (profile.local_model || []),
+    api_endpoints: cloudEndpoints,
     decisions: [
       { decision: "使用原生 HTML / CSS / JavaScript，而不是引入构建链", reason: "模板可在浏览器中直接运行，预览、版本快照与 ZIP 导出零依赖", tradeoff: "缺少组件框架的类型与生态支持，大型应用需要自行约束模块边界" },
-      { decision: "使用 localStorage 保存状态", reason: "无需账号和后端即可立即使用，适合单机工具与官网演示", tradeoff: "数据只存在于当前浏览器，无法跨设备同步" },
+      cloudEnabled
+        ? { decision: "使用 Atoms Cloud 运行时保存账号与业务数据", reason: "由平台提供真实注册 / 登录、数据校验、账号隔离与服务端持久化，无需自建后端", tradeoff: "项目需要由本平台托管（预览或发布地址）；导出的 ZIP 脱离平台后需要提供等价后端" }
+        : { decision: "使用 localStorage 保存状态", reason: "无需账号和后端即可立即使用，适合单机工具与官网演示", tradeoff: "数据只存在于当前浏览器，无法跨设备同步" },
       { decision: "SEO 由 Sarah 在代码完成后确定性注入", reason: "不依赖模型自由发挥，保证每次构建都有最小可用的 SEO 元数据与 robots / sitemap", tradeoff: "Canonical 等绝对地址在本地阶段使用占位域名，正式上线后需替换" },
     ],
     non_functional: ["移动端优先的响应式布局", "键盘可操作与可见焦点样式", "所有用户内容经转义后再渲染", "发布前进行静态验证与安全检查"],
@@ -717,7 +858,7 @@ export function verifyProject(files, artifacts = {}, cloud = null) {
   const score = Math.max(0, 100 - failed.length * 20 - warned.length * 5);
   const passed = failed.length === 0;
   const stories = (artifacts.prd || {}).stories || [];
-  const ctx = { files, code: html + "\n" + allJs, cloudEnabled: false, auth: false, responsive, interactive };
+  const ctx = { files, code: html + "\n" + allJs, cloudEnabled: !!(cloud && cloud.enabled), auth: !!(cloud && cloud.auth), responsive, interactive };
   const acceptance = [];
   for (const story of stories) {
     const sid = story.id || "US";
@@ -780,6 +921,16 @@ export function securityScan(files, artifacts = {}, cloud = null) {
     if (!metaNames.has("viewport")) add("medium", "index.html", "缺少 viewport 元数据", "移动端将按桌面宽度缩放显示。", "在 <head> 中加入 viewport meta。");
     if (!metaNames.has("description")) add("low", "index.html", "缺少页面描述", "搜索引擎无法展示页面摘要。", "由 Sarah 补充 meta description。");
     add("low", "index.html", "未设置 Content-Security-Policy", "静态站点可通过 CSP 进一步降低脚本注入风险（演示项目默认未配置）。", "可在服务端响应头或 meta 中按需添加 CSP。");
+  }
+  if (cloud && cloud.enabled && Array.isArray(cloud.collections)) {
+    for (const col of cloud.collections) {
+      if (col.public_write) {
+        add("medium", "cloud", `云集合 ${col.name} 允许匿名写入`, "任何访客都可以直接向这个集合写入记录，请确认这是预期行为。", "关闭 public_write 或启用 auth_required / owner_field。");
+      }
+      if (!col.auth_required && !col.public_read && !col.public_write && !col.owner_field) {
+        add("medium", "cloud", `云集合 ${col.name} 对访客不可访问`, "集合既未开启登录保护，也未允许公开读写，访客无法使用。", "检查 auth_required / public_read / public_write 配置。");
+      }
+    }
   }
   const high = issues.filter((i) => i.severity === "high");
   const medium = issues.filter((i) => i.severity === "medium");
@@ -866,9 +1017,10 @@ export function applySeoAssets(files, artifacts = {}, { title, brand } = {}) {
 // ---------------------------------------------------------------------------
 // Build README / demo engine helpers
 // ---------------------------------------------------------------------------
-function buildReadme(title, artifacts, engineMode = "demo") {
+function buildReadme(title, artifacts, engineMode = "demo", cloud = null) {
   const prd = artifacts.prd || {};
   const arch = artifacts.architecture || {};
+  const cloudEnabled = !!(cloud && cloud.enabled);
   const lines = [
     `# ${title}`, "",
     prd.problem || "由 Atoms Demo 生成的可直接运行的前端项目。", "",
@@ -879,12 +1031,26 @@ function buildReadme(title, artifacts, engineMode = "demo") {
     "## 文件说明", "",
     "- `index.html`：页面入口与 SEO 元数据",
     "- `styles.css`：响应式样式与主题变量",
-    "- `app.js`：交互逻辑与本地持久化", "",
+    cloudEnabled ? "- `app.js`：交互逻辑与 Atoms Cloud 接入（window.Atoms SDK）" : "- `app.js`：交互逻辑与本地持久化", "",
+  ];
+  if (cloudEnabled) {
+    lines.push(
+      "## Atoms Cloud 运行时", "",
+      "这个项目启用了项目级 Atoms Cloud 后端（数据保存在平台 Turso 的 atoms_cloud_* 表中，按项目隔离）：",
+      `- 身份验证：${cloud.auth ? "开启（注册 / 登录 / 会话 / 退出 / API Key）" : "关闭"}`,
+      ...((cloud.collections || []).map((col) => `- 数据集合：${col.label || col.name}（${col.name}），字段：${(col.fields || []).map((f) => f.name).join("、")}`)),
+      "- 预览与发布站点由平台自动注入 window.Atoms SDK 与运行时地址；同一项目的预览与线上共享数据，恢复代码版本不会回滚数据。",
+      "- 导出的 ZIP 脱离平台后不包含运行时，需要自行提供等价后端才能使用登录与数据接口。", "",
+    );
+  }
+  lines.push(
     "## 运行方式", "",
-    "直接用浏览器打开 `index.html` 即可，无需安装依赖或执行构建命令。", "",
+    cloudEnabled
+      ? "在 Atoms Demo 平台的预览或发布地址中运行（平台会自动注入运行时 SDK）；纯页面文件也可直接用浏览器打开查看界面。"
+      : "直接用浏览器打开 `index.html` 即可，无需安装依赖或执行构建命令。", "",
     "---", "",
     engineMode === "demo" ? "由 Atoms Demo 演示引擎生成（离线模板与确定性流水线）。" : "由 Atoms Demo 生成。", "",
-  ];
+  );
   return lines.join("\n");
 }
 
@@ -1005,7 +1171,7 @@ function isApprovalPrompt(prompt) {
     .map((p) => p.replace(/[\s。.!！,，]/g, "")).includes(clean);
 }
 
-function demoAskAnswer(prompt, files, artifacts) {
+function demoAskAnswer(prompt, files, artifacts, cloud = null) {
   const q = String(prompt || "").toLowerCase();
   const arts = artifacts || {};
   if (!Object.keys(arts).length && !Object.keys(files || {}).length) {
@@ -1025,7 +1191,12 @@ function demoAskAnswer(prompt, files, artifacts) {
   } else if (["发布", "上线", "publish", "部署"].some((k) => q.includes(k))) {
     parts.push("点击工作台右上角的「发布」按钮即可把当前版本发布为独立的线上快照（地址形如 /builder/p/<站点名>/）。发布前会运行安全扫描；如果之后继续修改了代码，需要再次点击发布面板里的「更新线上站点」才会同步，预览与线上是分开的。");
   } else if (["云", "数据库", "登录", "注册", "auth", "cloud", "sqlite", "后端"].some((k) => q.includes(k))) {
-    parts.push("当前云端一期版本尚未接入项目级 Atoms Cloud 运行时，生成的项目使用浏览器 localStorage 保存数据；登录、服务端数据库与多用户运行时将在二期接入。");
+    if (cloud && cloud.enabled) {
+      const cols = (cloud.collections || []).map((c) => `${c.label || c.name}(${c.name})`).join("、");
+      parts.push(`已启用项目级 Atoms Cloud 后端：${cloud.auth ? "邮箱注册 / 登录与会话" : "无认证"}，数据集合：${cols || "无"}。数据保存在平台 Turso 数据库的 atoms_cloud_* 表中，按项目隔离，并由运行时校验字段与归属权限；预览与线上共享同一项目的数据，恢复代码版本不会回滚数据。`);
+    } else {
+      parts.push("当前项目是纯前端应用，没有启用 Atoms Cloud 后端，数据保存在浏览器 localStorage。如果你需要真实登录、服务端数据库和多用户数据隔离，可以在工作台使用 Atlas CRM 模板（演示引擎仅该模板内置云后端），或从本地迁移带云 Schema 的项目。");
+    }
   } else if (["测试", "验证", "qa", "质量", "检查", "验收"].some((k) => q.includes(k))) {
     if (Object.keys(qa).length) {
       parts.push(`David 的 QA 结果：${qa.passed ? "通过" : "仍有待处理项"}，得分 ${qa.score || 0}，共 ${(qa.checks || []).length} 项确定性检查，AI 审查与自动修复共 ${qa.rounds || 0} 轮。`);
@@ -1136,7 +1307,7 @@ export async function runDemoPipeline({
     try {
       agentEvent(emit, "mike-ask", "Mike", "working", "理解问题并检索项目上下文", "", ["读取团队工件", "检查文件与云配置"]);
       await wait(180);
-      const reply = demoAskAnswer(prompt, existingFiles, state.artifacts);
+      const reply = demoAskAnswer(prompt, existingFiles, state.artifacts, state.cloud);
       agentEvent(emit, "mike-ask", "Mike", "done", "已回答", reply.slice(0, 110), ["引用团队工件与文件"]);
       return teamResult({
         name: null, reply, summary: "问答", files: {}, delete: [], artifacts: state.artifacts, cloud: prevCloud,
@@ -1180,7 +1351,8 @@ export async function runDemoPipeline({
       } else {
         spec = pickDemoSpec(prompt);
       }
-      const planArtifacts = buildDemoPlan(prompt, spec, null, mode);
+      const planCloud = prevCloud || (spec.slug === "atlas-crm" ? crmSchema(spec.brand || TEMPLATE_BY_SLUG["atlas-crm"].brand || "Atlas CRM") : null);
+      const planArtifacts = buildDemoPlan(prompt, spec, planCloud, mode);
       agentEvent(emit, "mike-plan", "Mike", "done", "任务简报已生成", clip(planArtifacts.task_brief.summary, 100), ["匹配交付模板与专家", "确定质量门槛"]);
       record("Mike", "拆解需求：" + planArtifacts.task_brief.summary);
       agentEvent(emit, "iris-research", "Iris", "working", "整理目标人群、替代方案与关键词");
@@ -1195,10 +1367,11 @@ export async function runDemoPipeline({
       record("Emma", `PRD：${stories.length} 条用户故事`);
       agentEvent(emit, "bob-arch", "Bob", "working", "设计技术栈与数据模型");
       await wait(180);
-      agentEvent(emit, "bob-arch", "Bob", "done", "架构方案已确定", `${planArtifacts.architecture.stack.slice(0, 3).join(" / ")} · localStorage`, ["选择技术栈并记录权衡", "设计数据模型与 API 边界"]);
-      record("Bob", `架构：${planArtifacts.architecture.stack.slice(0, 3).join(" / ")}`);
+      const planCloudLabel = planCloud && planCloud.enabled ? "Atoms Cloud" : "localStorage";
+      agentEvent(emit, "bob-arch", "Bob", "done", "架构方案已确定", `${planArtifacts.architecture.stack.slice(0, 3).join(" / ")} · ${planCloudLabel}`, ["选择技术栈并记录权衡", "设计数据模型与 API 边界"]);
+      record("Bob", `架构：${planArtifacts.architecture.stack.slice(0, 3).join(" / ")}；${planCloudLabel}`);
       state.artifacts = { ...JSON.parse(JSON.stringify(prevArtifacts)), ...planArtifacts };
-      state.cloud = prevCloud;
+      state.cloud = planCloud;
       state.workflow = { stage: "planned", plan_approved: false, last_mode: mode === "plan" ? "plan" : "build", planned_at: nowIso(), original_prompt: state.artifacts.task_brief.original_prompt || prompt };
     }
     artifacts = state.artifacts;
@@ -1219,10 +1392,10 @@ export async function runDemoPipeline({
         `• **任务简报**：${clip(artifacts.task_brief.summary, 120)}\n` +
         `• **PRD**：${storyCount} 条用户故事，${criteriaCount} 条验收标准\n` +
         `• **架构**：${(artifacts.architecture.stack || []).slice(0, 3).join(" / ")}\n` +
-        "• **数据持久化**：localStorage（当前云端一期未启用项目级云后端）\n" +
+        `• **数据持久化**：${state.cloud && state.cloud.enabled ? "Atoms Cloud 服务端数据库（登录 / 集合 CRUD / 账号隔离）" : "localStorage（未启用云后端）"}\n` +
         "\n请打开右侧「团队」标签查看完整计划。确认无误后点击「批准计划并开始构建」，Alex 才会开始实现；也可以在下方追加修改意见。";
       return teamResult({
-        name: null, reply, summary: "团队计划已就绪", files: {}, delete: [], artifacts, cloud: prevCloud,
+        name: null, reply, summary: "团队计划已就绪", files: {}, delete: [], artifacts, cloud: state.cloud,
         workflow: state.workflow, engine: existingEngine, mode: engineMode, cancelled: false, agents: agentsUsed,
         verification: null, stage: "planned", planReady: true, noVersion: true, warnings, runId, startTime,
       });
@@ -1240,6 +1413,8 @@ export async function runDemoPipeline({
         spec = pickDemoSpec(effectivePrompt);
       }
     }
+    if (!state.cloud && spec.slug === "atlas-crm") state.cloud = crmSchema(spec.brand || "Atlas CRM");
+    const cloudSchema = state.cloud;
     let engineOut;
     let engineRes;
     if (!hasCode) {
@@ -1251,7 +1426,7 @@ export async function runDemoPipeline({
       const demoName = deriveName(spec);
       let baseReply = DATA.demoReplies[spec.slug] || "已生成项目。";
       if (spec.slug === "atlas-crm") {
-        baseReply = `已生成「${spec.brand || "Atlas CRM"}」客户管理 CRM：包含客户线索增删改查、销售阶段推进与统计卡片。当前云端一期尚未接入项目级 Atoms Cloud 运行时，预览会以本地演示模式运行（数据保存在浏览器 localStorage）；登录、服务端数据库与账号隔离将在二期接入。`;
+        baseReply = `已生成「${spec.brand || "Atlas CRM"}」客户管理 CRM：包含邮箱注册 / 登录、客户线索增删改查、销售阶段推进与账号数据隔离。登录与客户数据由项目级 Atoms Cloud 运行时真实持久化（数据保存在平台 Turso 数据库的 atoms_cloud_* 表中，按项目隔离）；第一位注册用户会成为该项目的团队管理员（owner）。`;
       }
       baseReply = baseReply.replace("{brand}", spec.brand || "");
       engineRes = { name: demoName, reply: baseReply + "\n\n团队已完成任务规划、PRD、架构、实现、QA 验证、SEO 资产与增长方案；详情见「团队」标签。演示引擎不需要 API Key。", summary: `生成${demoName}`, files: filesNew, delete: [] };
@@ -1288,14 +1463,14 @@ export async function runDemoPipeline({
       const workflow = prevWorkflow.stage === "built" ? JSON.parse(JSON.stringify(prevWorkflow)) : { stage: "built", plan_approved: true, last_mode: "build", built_at: nowIso() };
       return teamResult({
         name: null, reply: engineRes.reply || "本次没有修改代码。", summary: engineRes.summary || "未改动文件",
-        files: {}, delete: [], artifacts: keepArtifacts, cloud: prevCloud, workflow, engine: null, mode: engineMode,
+        files: {}, delete: [], artifacts: keepArtifacts, cloud: cloudSchema, workflow, engine: null, mode: engineMode,
         cancelled: false, agents: agentsUsed, verification: null, stage: "built", planReady: false, noVersion: true, warnings, runId, startTime,
       });
     }
 
     agentEvent(emit, "alex-build", "Alex", "done", `已写入 ${Object.keys(changedNow).length} 个文件`, clip(engineRes.summary, 110), Object.entries(changedNow).slice(0, 4).map(([p, c]) => `${p}（${c.length.toLocaleString("en-US")} 字符）`));
     record("Alex", `实现 ${Object.keys(changedNow).length} 个文件：${clip(engineRes.summary, 100)}`);
-    if (!hasCode) fullFiles["README.md"] = buildReadme(engineRes.name || artifacts.task_brief.title, artifacts, engineMode);
+    if (!hasCode) fullFiles["README.md"] = buildReadme(engineRes.name || artifacts.task_brief.title, artifacts, engineMode, cloudSchema);
     artifacts.workflow = state.workflow;
     fillFileStructureArtifacts(artifacts, fullFiles);
 
@@ -1304,7 +1479,7 @@ export async function runDemoPipeline({
     await wait(180);
     agentEvent(emit, "david-verify-1", "David", "working", "运行确定性验证并映射 PRD 验收标准", "", ["资源 / 锚点 / 响应式检查", "JS 结构检查", "验收标准映射"]);
     await wait(220);
-    let verification = verifyProject(fullFiles, artifacts, prevCloud);
+    let verification = verifyProject(fullFiles, artifacts, cloudSchema);
     let qa = { ...verification, rounds: 0, warnings };
     agentEvent(emit, "david-verify-1", "David", "done", "确定性验证：" + verification.summary, "", verification.checks.slice(0, 6).map((c) => `${c.label}：${c.status}`));
     record("David", "验证：" + verification.summary);
@@ -1369,7 +1544,7 @@ export async function runDemoPipeline({
     const newName = engineRes.name || (hasCode ? null : artifacts.task_brief.title);
     return teamResult({
       name: newName, reply, summary: summaryText, files: finalChanged, delete: finalDeleted,
-      artifacts, cloud: prevCloud, workflow: state.workflow, engine: engineOut, mode: engineMode,
+      artifacts, cloud: cloudSchema, workflow: state.workflow, engine: engineOut, mode: engineMode,
       cancelled: false, agents: agentsUsed, verification: verificationPayload, stage: "built",
       planReady: false, noVersion: !(Object.keys(finalChanged).length || finalDeleted.length),
       warnings, runId, startTime,

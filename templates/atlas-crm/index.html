@@ -18,15 +18,15 @@
             <span class="brand-mark" aria-hidden="true">A</span>
             <span class="brand-name">{{BRAND}}</span>
           </a>
-          <span class="cloud-chip"><i></i>Atoms Cloud · 本地全栈</span>
+          <span class="cloud-chip"><i></i>Atoms Cloud · 项目级云后端</span>
         </div>
         <div class="auth-pitch">
           <p class="eyebrow">客户关系管理 · CRM</p>
           <h1>把每一条线索，<br>变成一段长期关系。</h1>
-          <p class="auth-desc">从第一次联系到最终成交，团队里每个人都能看清下一步该做什么。登录、权限与数据持久化由 Atoms Cloud 本地运行时提供。</p>
+          <p class="auth-desc">从第一次联系到最终成交，团队里每个人都能看清下一步该做什么。登录、权限与数据持久化由项目级 Atoms Cloud 运行时提供。</p>
           <ul class="auth-points">
             <li><span>01</span>客户档案与销售阶段一目了然</li>
-            <li><span>02</span>数据按登录账号隔离，服务端 SQLite 持久化</li>
+            <li><span>02</span>数据按登录账号隔离，服务端数据库持久化</li>
             <li><span>03</span>密码 PBKDF2 哈希，会话令牌自动管理</li>
           </ul>
         </div>
@@ -48,7 +48,7 @@
             <span class="pv-stage s-contacted">已联系</span>
           </div>
         </div>
-        <p class="auth-foot">密码与客户数据只保存在本项目的本地云数据库中，不会上传到第三方。</p>
+        <p class="auth-foot">密码与客户数据只保存在本项目的 Atoms Cloud 数据库中，不会上传到第三方。</p>
       </div>
 
       <div class="auth-panel">
@@ -61,7 +61,7 @@
 
           <div class="preview-banner" id="previewBanner" hidden>
             <strong>模板预览模式</strong>
-            <p>这个页面当前没有注入云后端。把模板载入工作台后，预览与发布站点会自动提供真实登录、SQLite 云数据库与账号隔离。</p>
+            <p>这个页面当前没有注入云后端。把模板载入工作台后，预览与发布站点会自动提供真实登录、Atoms Cloud 服务端数据库与账号隔离。</p>
             <button type="button" class="btn btn-primary btn-block" id="localDemoBtn">以本地演示模式体验界面</button>
           </div>
 
@@ -114,7 +114,7 @@
         </nav>
         <div class="side-cloud" id="sideCloud">
           <span class="cloud-badge">Atoms Cloud</span>
-          <strong id="cloudTitle">SQLite 云数据库已连接</strong>
+          <strong id="cloudTitle">云数据库已连接</strong>
           <p id="cloudDesc">客户记录保存在服务端，并按登录账号隔离。</p>
           <span class="cloud-state" id="cloudState"><i></i>运行中</span>
         </div>

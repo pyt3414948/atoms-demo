@@ -2,7 +2,7 @@
 //
 // CloudBase 云函数 V2 只支持 Node.js 24，因此这里用 node:http 启动一个
 // 标准 Web 服务（监听 0.0.0.0:9000），把每个请求转成 Fetch Request：
-//   * /builder（及其子路径）交给 builder.mjs —— Atoms Demo 平台一期；
+//   * /builder（及其子路径）交给 builder.mjs —— Atoms Demo 平台二期；
 //   * 其余路径交给 worker.mjs —— Atlas CRM（与 Cloudflare Workers 版共用）。
 // 响应统一以流式方式写回（SSE 生成进度、下载、静态资源），不会把整个
 // 响应体读进内存后再发送。业务数据全部保存在真实 Turso，凭证只从云函数
@@ -16,6 +16,10 @@ import builder from "./builder.mjs";
 const HOST = process.env.HOST || "0.0.0.0";
 const PORT = Number(process.env.PORT || 9000);
 const MAX_BODY_BYTES = 2_000_000;
+// Runtime object uploads send base64 JSON: allow the ~4/3 encoding overhead so a
+// 2 MB object (enforced by builder-cloud.mjs) can actually reach the runtime.
+const RUNTIME_UPLOAD_MAX_BODY_BYTES = 3_000_000;
+const RUNTIME_UPLOAD_PATH_RE = /^\/builder\/runtime\/(?:preview|p)\/[^/]+\/api\/storage\/?$/;
 const env = {
   TURSO_DATABASE_URL: (process.env.TURSO_DATABASE_URL || "").trim(),
   TURSO_AUTH_TOKEN: (process.env.TURSO_AUTH_TOKEN || "").trim(),
@@ -98,13 +102,17 @@ async function pipeResponse(res, response, method) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    // 读完请求体（超过 2 MB 的字节只计数不保留，读完后再返回 413）。
+    const method = (req.method || "GET").toUpperCase();
+    const url = new URL(req.url || "/", "http://localhost");
+    const isRuntimeUpload = method === "POST" && RUNTIME_UPLOAD_PATH_RE.test(url.pathname);
+    const bodyLimit = isRuntimeUpload ? RUNTIME_UPLOAD_MAX_BODY_BYTES : MAX_BODY_BYTES;
+    // 读完请求体（超过上限的字节只计数不保留，读完后再返回 413）。
     const chunks = [];
     let size = 0;
     let tooLarge = false;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > bodyLimit) {
         tooLarge = true;
         continue;
       }
@@ -112,7 +120,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (tooLarge) {
       sendJson(res, 413, {
-        error: { message: "请求体过大（上限 2 MB）", code: "payload_too_large" },
+        error: {
+          message: isRuntimeUpload ? "请求体过大（运行时文件上传上限 3 MB 的 base64 请求）" : "请求体过大（上限 2 MB）",
+          code: "payload_too_large",
+        },
       });
       return;
     }
@@ -128,8 +139,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    const method = (req.method || "GET").toUpperCase();
-    const url = new URL(req.url || "/", "http://localhost");
     const init = { method, headers };
     if (method !== "GET" && method !== "HEAD" && size > 0) {
       init.body = Buffer.concat(chunks);
@@ -153,7 +162,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(
     `[atlas-crm] listening on http://${HOST}:${PORT} ` +
-      `(runtime=cloudbase, node=${process.version}, database=${env.TURSO_DATABASE_URL ? "turso" : "unconfigured"}, builder=/builder, phase=1)`,
+      `(runtime=cloudbase, node=${process.version}, database=${env.TURSO_DATABASE_URL ? "turso" : "unconfigured"}, builder=/builder, phase=2)`,
   );
 });
 

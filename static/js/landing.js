@@ -28,7 +28,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Atoms Cloud 和「发布」是什么？是真实的外部服务吗？",
-    a: "它们是对官方 Atoms Cloud 与发布流程的替代演示，不涉及真实第三方账号。云端一期（/builder）的「发布」会把当前版本保存为独立的线上快照，生成 /builder/p/<slug>/ 公开地址，并运行安全扫描（高风险问题默认阻止发布），支持暂停、恢复、下线、历史版本回滚；之后的修改只留在预览中，需要点击「更新线上站点」才会同步。项目级 Atoms Cloud 运行时、真实 LLM 与 Vercel 集成会在后续阶段接入；一期预览暂不注入 window.Atoms，Atlas CRM 模板以浏览器 localStorage 本地演示模式运行。本地版则用 SQLite 提供完整的 Atoms Cloud 本地演示。"
+    a: "它们是对官方 Atoms Cloud 与发布流程的替代演示，不涉及真实第三方账号。云端二期（/builder）的「发布」会把当前版本保存为独立的线上快照，生成 /builder/p/<slug>/ 公开地址，并运行安全扫描（高风险问题默认阻止发布），支持暂停、恢复、下线、历史版本回滚；之后的修改只留在预览中，需要点击「更新线上站点」才会同步。每个项目可启用独立的项目级 Atoms Cloud 运行时：预览与发布站点都会自动注入 window.Atoms SDK，真实支持注册 / 登录、数据集合 CRUD、对象存储、API Key、事件与模拟支付，数据保存在 Turso 的 atoms_cloud_* 表中并按项目与账号隔离（预览与线上共享同一项目数据，恢复代码版本不会回滚数据）；Atlas CRM 模板已内置这套云后端，其他模板仍以浏览器 localStorage 运行。对象存储是 Turso base64 的有限替代（单文件 ≤ 2 MB、每项目 ≤ 30 MB），支付为模拟，不对应真实 Stripe；真实 LLM、Vercel 集成与外部 Turso 同步将在三期接入。"
   },
   {
     q: "生成的项目是什么技术栈？能直接运行吗？",
@@ -411,7 +411,7 @@ function heroHtml(state) {
             <a class="btn btn-white btn-lg" href="#/app/new">开始创作 ${icon("arrowRight")}</a>
             <a class="btn btn-outline-light btn-lg" href="#/" data-scroll="templates">先逛逛模板</a>
           </div>
-          <span class="cta-note">${isCloud ? "云端一期 · 按账号隔离数据 · 内置演示引擎（真实 LLM 与 Atoms Cloud 二期/三期接入）" : "免费体验 · 无需注册 · 无需 API Key 即可生成"}</span>
+          <span class="cta-note">${isCloud ? "云端二期 · 按账号隔离数据 · 内置演示引擎 · 项目级 Atoms Cloud 运行时（真实 LLM 与 Vercel 三期接入）" : "免费体验 · 无需注册 · 无需 API Key 即可生成"}</span>
         </div>
       </div>
     </section>

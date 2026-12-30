@@ -2,7 +2,7 @@
 
 One zip serves both surfaces of the existing environment:
   * ``/``         Atlas CRM (reuses ``cloudflare/atlas-crm/src/worker.js``)
-  * ``/builder``  Atoms Demo platform, phase 1 (``builder.mjs``)
+  * ``/builder``  Atoms Demo platform, phase 2 (``builder.mjs``)
 
 CloudBase 云函数 V2 只支持 Node.js 24（Nodejs24.11 / Nodejs24.14），不再支持
 Python 等其他运行时。``server.mjs`` 用 ``node:http`` 监听 ``0.0.0.0:9000``，
@@ -12,7 +12,7 @@ Python 等其他运行时。``server.mjs`` 用 ``node:http`` 监听 ``0.0.0.0:90
 
 Inputs (all inside the repo, no credentials):
   * ``cloudflare/atlas-crm/src/worker.js``      shared JS runtime template (markers)
-  * ``cloudbase/atlas-crm/{server,builder,builder-store,builder-engine}.mjs``
+  * ``cloudbase/atlas-crm/{server,builder,builder-store,builder-cloud,builder-engine}.mjs``
   * ``cloudbase/atlas-crm/scf_bootstrap``       launcher (resolves ``node`` via PATH, falls back to /var/lang/node*/bin/node)
   * ``cloudbase/atlas-crm/package.json``        ESM package marker (no dependencies)
   * ``render/atlas-crm/atoms_config.json`` + static site files (CRM)
@@ -72,6 +72,7 @@ FILES = [
     "worker.mjs",
     "builder.mjs",
     "builder-store.mjs",
+    "builder-cloud.mjs",
     "builder-engine.mjs",
     "builder-assets.mjs",
     "builder-static.mjs",
@@ -231,7 +232,7 @@ def build_function_dir() -> None:
         shutil.rmtree(FUNCTION_DIR)
     FUNCTION_DIR.mkdir(parents=True, exist_ok=True)
 
-    for name in ("package.json", "server.mjs", "builder.mjs", "builder-store.mjs", "builder-engine.mjs"):
+    for name in ("package.json", "server.mjs", "builder.mjs", "builder-store.mjs", "builder-cloud.mjs", "builder-engine.mjs"):
         source = HERE / name
         if not source.is_file():
             raise SystemExit(f"missing source file: {source}")
@@ -322,7 +323,7 @@ def verify_zip() -> None:
         worker = archive.read("worker.mjs").decode("utf-8")
         if '"runtime":"cloudbase"' not in worker.replace(" ", ""):
             raise SystemExit("worker.mjs 的 runtime 不是 cloudbase")
-        for required in ("builder.mjs", "builder-store.mjs", "builder-engine.mjs", "builder-assets.mjs", "builder-static.mjs"):
+        for required in ("builder.mjs", "builder-store.mjs", "builder-cloud.mjs", "builder-engine.mjs", "builder-assets.mjs", "builder-static.mjs"):
             if not archive.read(required).strip():
                 raise SystemExit(f"{required} 为空")
         assets = archive.read("builder-assets.mjs").decode("utf-8")
