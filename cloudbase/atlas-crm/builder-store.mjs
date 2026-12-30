@@ -541,6 +541,8 @@ export async function logoutToken(env, token) {
 // ---------------------------------------------------------------------------
 const MIN_MAX_INPUT_TOKENS = 4096;
 const MAX_MAX_INPUT_TOKENS = 1_000_000;
+const MIN_MAX_OUTPUT_TOKENS = 512;
+const MAX_MAX_OUTPUT_TOKENS = 1_000_000;
 const VERCEL_API_DEFAULT = "https://api.vercel.com";
 
 function clampInt(value, fallback, min, max) {
@@ -586,7 +588,7 @@ function normalizeRawSettings(input) {
   if (!["demo", "llm"].includes(data.mode)) data.mode = "demo";
   const temp = strictNumber(data.temperature);
   data.temperature = Number.isFinite(temp) ? Math.max(0, Math.min(2, temp)) : 0.6;
-  data.max_tokens = clampInt(data.max_tokens, 8192, 512, 64000);
+  data.max_tokens = clampInt(data.max_tokens, 8192, MIN_MAX_OUTPUT_TOKENS, MAX_MAX_OUTPUT_TOKENS);
   data.max_input_tokens = clampInt(data.max_input_tokens, 128000, MIN_MAX_INPUT_TOKENS, MAX_MAX_INPUT_TOKENS);
   data.base_url = cleanBaseUrl(data.base_url);
   data.model = String(data.model || "").trim();
@@ -700,7 +702,7 @@ export async function saveSettings(env, userId, payload) {
 
   const maxTokensRaw = intStrict(payload.max_tokens === undefined ? current.max_tokens : payload.max_tokens);
   if (!Number.isFinite(maxTokensRaw)) throw new EngineError("最大输出 Tokens 必须是整数");
-  const maxTokens = Math.max(512, Math.min(64000, maxTokensRaw));
+  const maxTokens = Math.max(MIN_MAX_OUTPUT_TOKENS, Math.min(MAX_MAX_OUTPUT_TOKENS, maxTokensRaw));
 
   const maxInputRaw = intStrict(payload.max_input_tokens === undefined ? current.max_input_tokens ?? 128000 : payload.max_input_tokens);
   if (!Number.isFinite(maxInputRaw)) throw new EngineError("最大输入 Tokens 必须是整数");
@@ -762,7 +764,7 @@ export async function resolveRuntimeSettings(env, userId, draft) {
   temperature = Math.max(0, Math.min(2, temperature));
   let maxTokens = intStrict(draft.max_tokens === undefined ? saved.max_tokens : draft.max_tokens);
   if (!Number.isFinite(maxTokens)) maxTokens = saved.max_tokens;
-  maxTokens = Math.max(512, Math.min(64000, maxTokens));
+  maxTokens = Math.max(MIN_MAX_OUTPUT_TOKENS, Math.min(MAX_MAX_OUTPUT_TOKENS, maxTokens));
   let maxInputTokens = intStrict(draft.max_input_tokens === undefined ? (saved.max_input_tokens ?? 128000) : draft.max_input_tokens);
   if (!Number.isFinite(maxInputTokens)) maxInputTokens = saved.max_input_tokens ?? 128000;
   maxInputTokens = Math.max(MIN_MAX_INPUT_TOKENS, Math.min(MAX_MAX_INPUT_TOKENS, maxInputTokens));

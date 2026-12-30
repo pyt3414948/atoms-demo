@@ -110,6 +110,8 @@ DEFAULT_SETTINGS: dict = {
 
 MIN_MAX_INPUT_TOKENS = 4096
 MAX_MAX_INPUT_TOKENS = 1_000_000
+MIN_MAX_OUTPUT_TOKENS = 512
+MAX_MAX_OUTPUT_TOKENS = 1_000_000
 
 
 def _clamp_input_tokens(value, fallback: int = 128000) -> int:
@@ -179,7 +181,7 @@ class SettingsStore:
         except (TypeError, ValueError):
             data["temperature"] = 0.6
         try:
-            data["max_tokens"] = max(512, min(64000, int(data.get("max_tokens", 8192))))
+            data["max_tokens"] = max(MIN_MAX_OUTPUT_TOKENS, min(MAX_MAX_OUTPUT_TOKENS, int(data.get("max_tokens", 8192))))
         except (TypeError, ValueError):
             data["max_tokens"] = 8192
         data["max_input_tokens"] = _clamp_input_tokens(data.get("max_input_tokens", 128000))
@@ -301,7 +303,7 @@ class SettingsStore:
                 max_tokens = int(payload.get("max_tokens", current["max_tokens"]))
             except (TypeError, ValueError):
                 raise AppError("最大输出 Tokens 必须是整数")
-            max_tokens = max(512, min(64000, max_tokens))
+            max_tokens = max(MIN_MAX_OUTPUT_TOKENS, min(MAX_MAX_OUTPUT_TOKENS, max_tokens))
             raw_input_tokens = payload.get("max_input_tokens", current.get("max_input_tokens", 128000))
             try:
                 max_input_tokens = int(raw_input_tokens)
@@ -360,7 +362,7 @@ class SettingsStore:
         except (TypeError, ValueError):
             temperature = saved["temperature"]
         try:
-            max_tokens = max(512, min(64000, int(draft.get("max_tokens", saved["max_tokens"]))))
+            max_tokens = max(MIN_MAX_OUTPUT_TOKENS, min(MAX_MAX_OUTPUT_TOKENS, int(draft.get("max_tokens", saved["max_tokens"]))))
         except (TypeError, ValueError):
             max_tokens = saved["max_tokens"]
         raw_input_tokens = draft.get("max_input_tokens", saved.get("max_input_tokens", 128000))

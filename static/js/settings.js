@@ -112,9 +112,9 @@ export function openSettingsModal({ settings, onSaved }) {
         <div>
           <div class="form-label-row">
             <label for="maxTokensInput">最大输出 Tokens</label>
-            <small>建议 8192 起，按模型上限调整</small>
+            <small>建议 8192 起，可自定义；超过模型上限会自动降档重试</small>
           </div>
-          <input class="field-input" id="maxTokensInput" type="number" min="512" max="64000" step="512" inputmode="numeric">
+          <input class="field-input" id="maxTokensInput" type="number" min="512" max="1000000" step="512" inputmode="numeric">
         </div>
       </div>
 

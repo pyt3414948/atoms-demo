@@ -195,7 +195,7 @@ def stream_chat(
                     else:
                         current = payload["max_tokens"]
                         new_limit = 8192 if current > 8192 else 4096 if current > 4096 else 2048
-                    new_limit = max(1024, min(64000, new_limit))
+                    new_limit = max(1024, min(1_000_000, new_limit))
                     if new_limit < payload["max_tokens"]:
                         payload["max_tokens"] = new_limit
                         changed = True

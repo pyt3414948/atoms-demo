@@ -42,6 +42,8 @@ import { DATA } from "./builder-assets.mjs";
 export const DEFAULT_MAX_INPUT_TOKENS = 128_000;
 export const MIN_MAX_INPUT_TOKENS = 4_096;
 export const MAX_MAX_INPUT_TOKENS = 1_000_000;
+export const MIN_MAX_OUTPUT_TOKENS = 512;
+export const MAX_MAX_OUTPUT_TOKENS = 1_000_000;
 export const MAX_QA_ROUNDS = 2;
 export const APPROVAL_PHRASES = [
   "批准计划并开始构建", "批准并开始构建", "开始构建", "开始构建吧", "批准", "同意", "同意并开始构建",
@@ -357,7 +359,7 @@ export async function streamChat(settings, messages, options = {}) {
               const current = payload.max_tokens;
               newLimit = current > 8192 ? 8192 : current > 4096 ? 4096 : 2048;
             }
-            newLimit = Math.max(1024, Math.min(64000, newLimit));
+            newLimit = Math.max(1024, Math.min(MAX_MAX_OUTPUT_TOKENS, newLimit));
             if (newLimit < payload.max_tokens) {
               payload.max_tokens = newLimit;
               changed = true;

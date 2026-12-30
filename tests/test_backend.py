@@ -1410,6 +1410,22 @@ class AtomsDemoTests(unittest.TestCase):
         self.assertTrue(any(c.get("max_tokens") == 6000 for c in engineer_calls), [c.get("max_tokens") for c in engineer_calls])
         self.assertEqual(engineer_calls[-1]["max_tokens"], 4096)
 
+    def test_custom_max_output_tokens_persisted(self):
+        base = {"mode": "llm", "provider": "custom", "base_url": self.mock_base, "model": "mock-coder", "temperature": 0.2, "max_input_tokens": 128000, "api_key": GOOD_KEY}
+        status, data = self.json_request("PUT", "/api/settings", {**base, "max_tokens": 128000})
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["settings"]["max_tokens"], 128000)
+        stored = json.loads((Path(self.tmp.name) / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(stored["max_tokens"], 128000)
+        status, data = self.json_request("GET", "/api/settings")
+        self.assertEqual(data["settings"]["max_tokens"], 128000)
+        status, data = self.json_request("PUT", "/api/settings", {**base, "max_tokens": 5_000_000})
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["settings"]["max_tokens"], 1000000)
+        status, data = self.json_request("PUT", "/api/settings", {**base, "max_tokens": 100})
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["settings"]["max_tokens"], 512)
+
     def test_max_input_tokens_long_prompt_and_context_mapping(self):
         from app import generator
 
