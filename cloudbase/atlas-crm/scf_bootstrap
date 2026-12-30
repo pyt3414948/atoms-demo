@@ -2,6 +2,5 @@
 cd "$(dirname "$0")" || exit 1
 export HOST=0.0.0.0
 export PORT=9000
-export PYTHONDONTWRITEBYTECODE=1
-export PYTHONUNBUFFERED=1
-exec /var/lang/python311/bin/python3.11 server.py
+export NODE_ENV=production
+exec /var/lang/node24/bin/node server.mjs

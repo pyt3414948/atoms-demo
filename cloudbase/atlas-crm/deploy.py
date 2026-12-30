@@ -20,7 +20,9 @@ Usage:
 Requires Node.js and ``npm install -g @cloudbase/cli`` on Linux / macOS / WSL.
 Never prints secret values. Generates the git-ignored local config
 ``cloudbase/atlas-crm/dist/cloudbaserc.local.json`` with envVariables so the
-two Turso values are written to the cloud function configuration.
+two Turso values are written to the cloud function configuration. The deployed
+function uses the CloudBase V2 runtime ``Nodejs24.11`` (V2 only supports Node.js
+24).
 """
 
 from __future__ import annotations

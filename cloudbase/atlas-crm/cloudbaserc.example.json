@@ -5,12 +5,11 @@
   "functions": [
     {
       "name": "atlas-crm",
-      "description": "Atlas CRM static site + Atoms Cloud runtime (Turso)",
+      "description": "Atlas CRM static site + Atoms Cloud runtime (Turso), CloudBase V2 Node.js 24 HTTP function",
       "type": "HTTP",
       "dir": "./dist/atlas-crm",
-      "runtime": "Python3.11",
+      "runtime": "Nodejs24.11",
       "timeout": 3,
-      "memorySize": 256,
       "installDependency": false,
       "public": true,
       "gatewayPath": "/",

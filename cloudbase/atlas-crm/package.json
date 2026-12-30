@@ -1,0 +1,8 @@
+{
+  "name": "atlas-crm-cloudbase",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "server.mjs",
+  "description": "Atlas CRM static site + Atoms Cloud runtime (Turso) on Tencent CloudBase HTTP function (Node.js 24)"
+}

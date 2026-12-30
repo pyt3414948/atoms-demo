@@ -1,7 +1,7 @@
-// End-to-end HTTP smoke test for the Atlas CRM CloudBase HTTP function.
-// Run with a Node.js 22+ (only needed for testing; the function is stdlib Python):
+// End-to-end HTTP smoke test for the Atlas CRM CloudBase HTTP function
+// (Node.js 24 runtime; run locally with Node.js 22+):
 //
-//   set ATLAS_TEST_BASE_URL=http://127.0.0.1:8792
+//   set ATLAS_TEST_BASE_URL=http://127.0.0.1:8793
 //   node cloudbase/atlas-crm/test-smoke.mjs
 //
 // Point ATLAS_TEST_BASE_URL at your live CloudBase URL to run the same checks
@@ -35,7 +35,7 @@ if (!env.TURSO_DATABASE_URL || !env.TURSO_AUTH_TOKEN) {
   process.exit(2);
 }
 
-const LIVE_BASE = (process.env.ATLAS_TEST_BASE_URL || "http://127.0.0.1:8792").trim().replace(/\/+$/, "");
+const LIVE_BASE = (process.env.ATLAS_TEST_BASE_URL || "http://127.0.0.1:8793").trim().replace(/\/+$/, "");
 const BASE = LIVE_BASE;
 
 async function send(pathname, init) {
@@ -165,7 +165,7 @@ try {
     const res = await send("/app.js", { method: "HEAD" });
     check("HEAD /app.js -> 200 empty body", res.status === 200 && (await res.text()) === "" && Number(res.headers.get("content-length")) > 1000);
   }
-  for (const blocked of ["/atoms_config.json", "/server.py", "/scf_bootstrap", "/requirements.txt", "/.secrets/turso_token.txt", "/..%2f.env", "/%2e%2e/README.md"]) {
+  for (const blocked of ["/atoms_config.json", "/server.py", "/server.mjs", "/worker.mjs", "/package.json", "/scf_bootstrap", "/requirements.txt", "/.secrets/turso_token.txt", "/..%2f.env", "/%2e%2e/README.md"]) {
     const res = await send(blocked, undefined);
     check(`blocked ${blocked} -> 404`, res.status === 404);
   }
