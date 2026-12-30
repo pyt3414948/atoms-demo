@@ -717,7 +717,11 @@ class AtomsDemoTests(unittest.TestCase):
             self.assertEqual(status, 200, asset)
             self.assertGreater(len(raw), 500, asset)
         status, _, raw = self.request("GET", "/")
-        self.assertIn("/static/css/team.css", raw.decode("utf-8"))
+        home = raw.decode("utf-8")
+        # index.html uses relative asset paths so the same SPA works under /builder on CloudBase.
+        self.assertIn('href="static/css/team.css"', home)
+        self.assertIn('src="static/js/app.js"', home)
+        self.assertNotIn('href="/static/', home)
 
     def test_template_catalog_and_cloud_schema_normalization(self):
         files, engine = catalog.template_files("nova", pack="coffee", brand="测试咖啡", accent="#123456")

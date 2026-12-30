@@ -1,9 +1,10 @@
 /* Workspace: multi-agent team builder with live preview, team artifacts, follow-up queue and publish */
 
-import { api, streamGeneration } from "./api.js";
+import { api, streamGeneration, withBase } from "./api.js";
 import { BRAND_MARK_SVG, brandMark, icon } from "./icons.js";
 import { highlightCode, languageLabel, lineCount } from "./highlight.js";
 import { openPublishModal } from "./publish.js";
+import { accountChip, logoutAndReload } from "./session.js";
 import { countTeamAssets, renderTeamView } from "./team-view.js";
 import {
   confirmDialog,
@@ -283,6 +284,7 @@ export async function renderWorkspace(root, route, ctx) {
             <em>点击配置 LLM →</em>
           </span>
         </button>
+        ${accountChip(ctx.state, "account-chip-side")}
         <div class="ws-side-links">
           <button type="button" data-action="browse-templates">${icon("layers")} 浏览模板</button>
           <a href="#/">${icon("arrowLeft")} 返回首页</a>
@@ -1804,9 +1806,9 @@ export async function renderWorkspace(root, route, ctx) {
 
   el.shareBtn.addEventListener("click", async () => {
     if (!project || !hasSite()) return;
-    const url = `${location.origin}/preview/${encodeURIComponent(project.id)}/index.html`;
+    const url = `${location.origin}${withBase(`/preview/${encodeURIComponent(project.id)}/index.html`)}`;
     const ok = await copyText(url);
-    if (ok) toast("预览链接已复制，本机浏览器可直接打开", "success");
+    if (ok) toast("预览链接已复制，登录同一账号的浏览器可直接打开", "success");
     else toast("复制失败，请手动复制预览地址", "error");
   });
 
@@ -1832,7 +1834,7 @@ export async function renderWorkspace(root, route, ctx) {
 
   el.openPreviewBtn.addEventListener("click", () => {
     if (!project || !hasSite()) return;
-    window.open(`/preview/${encodeURIComponent(project.id)}/index.html`, "_blank", "noopener,noreferrer");
+    window.open(withBase(`/preview/${encodeURIComponent(project.id)}/index.html`), "_blank", "noopener,noreferrer");
   });
 
   el.deviceButtons.forEach((btn) => {
@@ -1931,6 +1933,10 @@ export async function renderWorkspace(root, route, ctx) {
     }
     if (action === "open-settings") {
       ctx.openSettings();
+      return;
+    }
+    if (action === "logout") {
+      logoutAndReload();
       return;
     }
     const approveEl = target.closest("[data-approve-plan]");

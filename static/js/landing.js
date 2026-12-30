@@ -1,7 +1,8 @@
 /* Landing page: hero composer, live template gallery, inspiration, FAQ */
 
-import { api } from "./api.js";
+import { api, withBase } from "./api.js";
 import { BRAND_MARK_SVG, brandMark, icon } from "./icons.js";
+import { accountChip, logoutAndReload } from "./session.js";
 import { debounce, escapeHtml, promptCharLimit, toast } from "./ui.js";
 
 const FAQ_ITEMS = [
@@ -23,11 +24,11 @@ const FAQ_ITEMS = [
   },
   {
     q: "生成的项目和 API Key 保存在哪里？",
-    a: "全部保存在你这台电脑上：项目文件在 atoms-demo/data/projects/，LLM 配置在 atoms-demo/data/settings.json。API Key 只保存在后端，不会回传给浏览器，也只会发送到你填写的接口地址。启用 Atoms Cloud 的项目会在项目目录里生成 cloud.sqlite3 本地数据库。"
+    a: "本地版（python server.py）保存在这台电脑上：项目在 atoms-demo/data/projects/，配置在 atoms-demo/data/settings.json。云端版（本页挂在 /builder）的项目、版本与配置保存在 CloudBase 云函数连接的 Turso 数据库（atoms_ 前缀表），按注册账号隔离，需要登录后访问。两种部署下 API Key 都只保存在后端，不会回传给浏览器。"
   },
   {
     q: "Atoms Cloud 和「发布」是什么？是真实的外部服务吗？",
-    a: "它们是对官方 Atoms Cloud 与发布流程的本地替代演示，不涉及真实外网或第三方账号：Atoms Cloud 用本地 SQLite 提供真实的注册登录、数据集合 CRUD、记录级权限与事件接口，SDK 以 window.Atoms 注入预览页；「发布」会把当前版本保存为独立的线上快照，生成 /p/<slug>/ 本地线上地址，并运行安全扫描（高风险问题默认阻止发布）。之后的修改只留在预览中，需要点击「更新线上站点」才会同步。"
+    a: "它们是对官方 Atoms Cloud 与发布流程的替代演示，不涉及真实第三方账号。云端一期（/builder）的「发布」会把当前版本保存为独立的线上快照，生成 /builder/p/<slug>/ 公开地址，并运行安全扫描（高风险问题默认阻止发布），支持暂停、恢复、下线、历史版本回滚；之后的修改只留在预览中，需要点击「更新线上站点」才会同步。项目级 Atoms Cloud 运行时、真实 LLM 与 Vercel 集成会在后续阶段接入；一期预览暂不注入 window.Atoms，Atlas CRM 模板以浏览器 localStorage 本地演示模式运行。本地版则用 SQLite 提供完整的 Atoms Cloud 本地演示。"
   },
   {
     q: "生成的项目是什么技术栈？能直接运行吗？",
@@ -35,7 +36,8 @@ const FAQ_ITEMS = [
   }
 ];
 
-function heroHtml() {
+function heroHtml(state) {
+  const isCloud = Boolean(state && state.settings && state.settings.cloud_phase);
   return `
   <header class="site-nav" id="siteNav">
     <div class="nav-shell">
@@ -55,6 +57,7 @@ function heroHtml() {
           <span class="status-dot" data-engine-dot></span>
           <span class="nav-engine-label" data-engine-label>演示引擎</span>
         </button>
+        ${accountChip(state)}
         <a class="btn btn-dark btn-sm nav-cta" href="#/app/new">
           <span>打开工作台</span>${icon("arrowUpRight")}
         </a>
@@ -117,7 +120,7 @@ function heroHtml() {
               <span class="chrome-side" aria-hidden="true"><i></i><i></i></span>
             </div>
             <div class="stage-frame" id="stageFrame">
-              <iframe id="stageIframe" src="/templates/nova/index.html" title="Nova 品牌落地页实时预览" tabindex="-1" aria-hidden="true"></iframe>
+              <iframe id="stageIframe" src="${withBase("/templates/nova/index.html")}" title="Nova 品牌落地页实时预览" tabindex="-1" aria-hidden="true"></iframe>
             </div>
           </div>
 
@@ -352,7 +355,7 @@ function heroHtml() {
             <p class="models-desc">演示引擎足够让你立刻上手；当你想要任意结构、任意风格、任意功能时，接入自己的大模型即可。无需改代码，在界面里填好就能用。</p>
             <ul class="models-points">
               <li><span class="mp-icon">${icon("check")}</span><div><strong>兼容 OpenAI 接口</strong><small>DeepSeek、OpenAI、OpenRouter、硅基流动、Ollama、自定义网关均可接入。</small></div></li>
-              <li><span class="mp-icon">${icon("shield")}</span><div><strong>密钥只留在本机</strong><small>API Key 保存在本地文件，不写入浏览器、不上传到第三方。</small></div></li>
+              <li><span class="mp-icon">${icon("shield")}</span><div><strong>密钥只留在后端</strong><small>API Key 保存在服务端配置里，不写入浏览器、不上传到第三方。</small></div></li>
               <li><span class="mp-icon">${icon("zap")}</span><div><strong>一键测试连接</strong><small>保存前先测试，延迟和返回结果一目了然。</small></div></li>
             </ul>
             <button class="btn btn-white btn-lg" type="button" data-action="open-settings">配置 LLM ${icon("arrowRight")}</button>
@@ -370,7 +373,7 @@ function heroHtml() {
               </div>
               <div class="cm-success">${icon("circleCheck")} 连接成功 · 412 ms</div>
             </div>
-            <span class="cm-float cm-float-a">${icon("key")} 已保存到本机</span>
+            <span class="cm-float cm-float-a">${icon("key")} 已保存到后端</span>
             <span class="cm-float cm-float-b"><span class="cm-float-logo">${BRAND_MARK_SVG}</span>任意兼容模型</span>
           </div>
         </div>
@@ -408,7 +411,7 @@ function heroHtml() {
             <a class="btn btn-white btn-lg" href="#/app/new">开始创作 ${icon("arrowRight")}</a>
             <a class="btn btn-outline-light btn-lg" href="#/" data-scroll="templates">先逛逛模板</a>
           </div>
-          <span class="cta-note">免费体验 · 无需注册 · 无需 API Key 即可生成</span>
+          <span class="cta-note">${isCloud ? "云端一期 · 按账号隔离数据 · 内置演示引擎（真实 LLM 与 Atoms Cloud 二期/三期接入）" : "免费体验 · 无需注册 · 无需 API Key 即可生成"}</span>
         </div>
       </div>
     </section>
@@ -439,12 +442,12 @@ function heroHtml() {
         </div>
         <div class="footer-col footer-note">
           <h4>说明</h4>
-          <p>Atoms Demo 是受 Atoms 启发的非官方功能演示，与 atoms.dev 无隶属关系。所有项目与配置都保存在你的本机。</p>
+          <p>Atoms Demo 是受 Atoms 启发的非官方功能演示，与 atoms.dev 无隶属关系。${isCloud ? "云端版的项目与配置保存在服务端 Turso 数据库，按注册账号隔离。" : "所有项目与配置都保存在你的本机。"}</p>
         </div>
       </div>
       <div class="footer-bottom">
         <span>© 2026 Atoms Demo · 用想法构建。</span>
-        <span>Python 标准库驱动 · 无外部依赖 · 数据保存在本机</span>
+        <span>${isCloud ? "CloudBase 云函数 · Node.js 24 · Turso 持久化 · 无第三方 npm 依赖" : "Python 标准库驱动 · 无外部依赖 · 数据保存在本机"}</span>
       </div>
     </div>
   </footer>`;
@@ -455,7 +458,7 @@ function templateCard(template, index) {
   return `
   <article class="template-card reveal" data-category="${escapeHtml(template.category)}" data-slug="${escapeHtml(template.slug)}" style="--accent:${accent};--d:${Math.min(index, 5) * 60}ms">
     <div class="template-thumb">
-      <iframe class="thumb-frame" src="${escapeHtml(template.preview_url)}" title="${escapeHtml(template.name)} 实时预览" loading="lazy" tabindex="-1" aria-hidden="true"></iframe>
+      <iframe class="thumb-frame" src="${escapeHtml(withBase(template.preview_url))}" title="${escapeHtml(template.name)} 实时预览" loading="lazy" tabindex="-1" aria-hidden="true"></iframe>
       <span class="thumb-shade" aria-hidden="true"></span>
       <span class="template-cat">${escapeHtml(template.category)}</span>
       <span class="template-accent" aria-hidden="true"></span>
@@ -475,7 +478,7 @@ function templateCard(template, index) {
 export function renderLanding(root, ctx, options = {}) {
   const templates = ctx.state.templates || [];
   document.title = "Atoms Demo — 把想法变成可运行的产品";
-  root.innerHTML = heroHtml();
+  root.innerHTML = heroHtml(ctx.state);
 
   const grid = root.querySelector("#templateGrid");
   if (grid) grid.innerHTML = templates.map(templateCard).join("");
@@ -583,6 +586,13 @@ export function renderLanding(root, ctx, options = {}) {
       event.preventDefault();
       closeNav();
       ctx.openSettings();
+      return;
+    }
+    const logoutEl = event.target.closest('[data-action="logout"]');
+    if (logoutEl) {
+      event.preventDefault();
+      closeNav();
+      logoutAndReload();
     }
   });
 

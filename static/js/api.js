@@ -1,5 +1,23 @@
 /* API client for the Atoms Demo backend */
 
+// 云端部署时整站挂在 /builder 下，本地 Python 服务挂在根路径。
+// 后端可通过 window.__ATOMS_BASE__ 注入；否则按当前页面路径自动判断。
+export const BASE = (() => {
+  if (typeof window !== "undefined" && typeof window.__ATOMS_BASE__ === "string") {
+    return window.__ATOMS_BASE__.replace(/\/+$/, "");
+  }
+  const pathname = typeof location !== "undefined" ? location.pathname || "/" : "/";
+  if (pathname === "/builder" || pathname.startsWith("/builder/")) return "/builder";
+  return "";
+})();
+
+export function withBase(path) {
+  const value = String(path || "");
+  if (!BASE || !value.startsWith("/") || value.startsWith("//")) return value;
+  if (value === BASE || value.startsWith(BASE + "/")) return value;
+  return BASE + value;
+}
+
 export class ApiError extends Error {
   constructor(message, code = "error", status = 0) {
     super(message);
@@ -11,17 +29,17 @@ export class ApiError extends Error {
 
 async function request(path, options = {}) {
   const { method = "GET", body, signal } = options;
-  const init = { method, signal, headers: { Accept: "application/json" } };
+  const init = { method, signal, credentials: "same-origin", headers: { Accept: "application/json" } };
   if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
   let response;
   try {
-    response = await fetch(path, init);
+    response = await fetch(withBase(path), init);
   } catch (error) {
     if (error && error.name === "AbortError") throw error;
-    throw new ApiError("无法连接到 Atoms Demo 服务，请确认本地服务仍在运行。", "network", 0);
+    throw new ApiError("无法连接到 Atoms Demo 服务，请确认服务正在运行。", "network", 0);
   }
   let data = null;
   const text = await response.text();
@@ -36,6 +54,10 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  me: () => request("/api/auth/me"),
+  login: (email, password) => request("/api/auth/login", { method: "POST", body: { email, password } }),
+  register: (email, password, name) => request("/api/auth/register", { method: "POST", body: { email, password, name } }),
+  logout: () => request("/api/auth/logout", { method: "POST", body: {} }),
   bootstrap: () => request("/api/bootstrap"),
   settings: () => request("/api/settings"),
   saveSettings: (payload) => request("/api/settings", { method: "PUT", body: payload }),
@@ -56,9 +78,9 @@ export const api = {
   pausePublish: (id) => request(`/api/projects/${encodeURIComponent(id)}/publish/pause`, { method: "POST" }),
   resumePublish: (id) => request(`/api/projects/${encodeURIComponent(id)}/publish/resume`, { method: "POST" }),
   unpublishProject: (id) => request(`/api/projects/${encodeURIComponent(id)}/publish/unpublish`, { method: "POST" }),
-  exportUrl: (id) => `/api/projects/${encodeURIComponent(id)}/export`,
-  previewUrl: (id, version) => `/preview/${encodeURIComponent(id)}/index.html?v=${encodeURIComponent(version)}`,
-  liveUrl: (slug) => `/p/${encodeURIComponent(slug)}/`,
+  exportUrl: (id) => withBase(`/api/projects/${encodeURIComponent(id)}/export`),
+  previewUrl: (id, version) => withBase(`/preview/${encodeURIComponent(id)}/index.html?v=${encodeURIComponent(version)}`),
+  liveUrl: (slug) => withBase(`/p/${encodeURIComponent(slug)}/`),
   deployStatus: (id) => request(`/api/projects/${encodeURIComponent(id)}/deploy`),
   deployVercel: (id, payload = {}) => request(`/api/projects/${encodeURIComponent(id)}/deploy/vercel`, { method: "POST", body: payload }),
   refreshVercel: (id) => request(`/api/projects/${encodeURIComponent(id)}/deploy/vercel/status`),
@@ -78,8 +100,9 @@ export const api = {
 export async function streamGeneration(path, payload, { onEvent, signal }) {
   let response;
   try {
-    response = await fetch(path, {
+    response = await fetch(withBase(path), {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify(payload),
       signal
@@ -89,7 +112,7 @@ export async function streamGeneration(path, payload, { onEvent, signal }) {
       onEvent("aborted", {});
       return;
     }
-    onEvent("error", { message: "无法连接到生成服务，请检查本地服务是否在运行。", code: "network" });
+    onEvent("error", { message: "无法连接到生成服务，请检查服务是否在运行。", code: "network" });
     return;
   }
 

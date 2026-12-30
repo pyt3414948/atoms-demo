@@ -1,13 +1,17 @@
 // CloudBase HTTP 云函数（V2，Node.js 24）入口。
 //
 // CloudBase 云函数 V2 只支持 Node.js 24，因此这里用 node:http 启动一个
-// 标准 Web 服务（监听 0.0.0.0:9000），把每个请求转成 Fetch Request 交给
-// worker.mjs（与 Cloudflare Workers 版共用同一份运行时代码），再写回响应。
-// 业务数据全部保存在真实 Turso，凭证只从云函数环境变量读取：
-//   TURSO_DATABASE_URL / TURSO_AUTH_TOKEN
+// 标准 Web 服务（监听 0.0.0.0:9000），把每个请求转成 Fetch Request：
+//   * /builder（及其子路径）交给 builder.mjs —— Atoms Demo 平台一期；
+//   * 其余路径交给 worker.mjs —— Atlas CRM（与 Cloudflare Workers 版共用）。
+// 响应统一以流式方式写回（SSE 生成进度、下载、静态资源），不会把整个
+// 响应体读进内存后再发送。业务数据全部保存在真实 Turso，凭证只从云函数
+// 环境变量读取：TURSO_DATABASE_URL / TURSO_AUTH_TOKEN
 
 import http from "node:http";
+import { Readable } from "node:stream";
 import worker from "./worker.mjs";
+import builder from "./builder.mjs";
 
 const HOST = process.env.HOST || "0.0.0.0";
 const PORT = Number(process.env.PORT || 9000);
@@ -41,6 +45,55 @@ function sendJson(res, status, payload, extraHeaders = {}) {
     ...extraHeaders,
   });
   res.end(body);
+}
+
+function isBuilderPath(pathname) {
+  return pathname === "/builder" || pathname.startsWith("/builder/");
+}
+
+async function pipeResponse(res, response, method) {
+  const responseHeaders = {};
+  response.headers.forEach((value, key) => {
+    responseHeaders[key] = value;
+  });
+  // The request body has already been fully read, so no Content-Length rewrite
+  // is needed; Node uses chunked encoding when no length is present.
+  res.writeHead(response.status, responseHeaders);
+  const contentType = String(responseHeaders["content-type"] || "");
+  if (contentType.includes("text/event-stream")) {
+    res.flushHeaders();
+    if (res.socket) res.socket.setNoDelay(true);
+  }
+  if (method === "HEAD" || !response.body) {
+    if (response.body) {
+      try {
+        await response.body.cancel();
+      } catch (_error) {
+        /* ignore */
+      }
+    }
+    res.end();
+    return;
+  }
+  const stream = Readable.fromWeb(response.body);
+  let settled = false;
+  res.on("close", () => {
+    if (!res.writableFinished && !settled) {
+      settled = true;
+      // Destroying the Node stream cancels the underlying ReadableStream,
+      // which lets builder.mjs mark an in-flight generation as cancelled.
+      stream.destroy();
+    }
+  });
+  stream.on("error", (error) => {
+    console.error("[atlas-crm] response stream error:", error && error.message ? error.message : error);
+    if (!settled) settled = true;
+    if (!res.writableEnded) res.destroy();
+  });
+  stream.on("end", () => {
+    settled = true;
+  });
+  stream.pipe(res);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -82,19 +135,16 @@ const server = http.createServer(async (req, res) => {
       init.body = Buffer.concat(chunks);
     }
 
-    const response = await worker.fetch(new Request(url.href, init), env);
-    const responseHeaders = {};
-    response.headers.forEach((value, key) => {
-      responseHeaders[key] = value;
-    });
-    const body = method === "HEAD" ? null : Buffer.from(await response.arrayBuffer());
-    res.writeHead(response.status, responseHeaders);
-    res.end(body);
+    const request = new Request(url.href, init);
+    const response = isBuilderPath(url.pathname)
+      ? await builder.fetch(request, env)
+      : await worker.fetch(request, env);
+    await pipeResponse(res, response, method);
   } catch (error) {
     console.error("[atlas-crm] request failed:", error && error.stack ? error.stack : error);
     if (!res.headersSent) {
       sendJson(res, 500, { error: { message: "服务器内部错误", code: "internal" } });
-    } else {
+    } else if (!res.writableEnded) {
       res.end();
     }
   }
@@ -103,7 +153,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(
     `[atlas-crm] listening on http://${HOST}:${PORT} ` +
-      `(runtime=cloudbase, node=${process.version}, database=${env.TURSO_DATABASE_URL ? "turso" : "unconfigured"})`,
+      `(runtime=cloudbase, node=${process.version}, database=${env.TURSO_DATABASE_URL ? "turso" : "unconfigured"}, builder=/builder, phase=1)`,
   );
 });
 

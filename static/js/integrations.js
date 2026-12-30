@@ -22,7 +22,7 @@ export function openVercelModal({ settings, onSaved }) {
         <div class="settings-icon">${icon("triangle")}</div>
         <div>
           <h2 id="vercelTitle">连接 Vercel</h2>
-          <p>部署使用 Vercel 官方 REST API，把已发布快照作为生产部署上传；Token 只保存在本机 <code>data/settings.json</code>。</p>
+          <p>部署使用 Vercel 官方 REST API，把已发布快照作为生产部署上传；Token 只保存在服务端（本地版为 <code>data/settings.json</code>，云端版按账号存 Turso）。云端一期暂未接入 Vercel 集成，将在三期开放。</p>
         </div>
       </div>
       <button class="icon-btn settings-close" type="button" data-close aria-label="关闭">${icon("close")}</button>

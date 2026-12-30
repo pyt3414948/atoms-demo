@@ -1,6 +1,6 @@
 /* Publish panel: live snapshot URL, security scan, update / pause / resume / unpublish. */
 
-import { api } from "./api.js";
+import { api, withBase } from "./api.js";
 import { icon } from "./icons.js";
 import { openTursoModal, openVercelModal } from "./integrations.js";
 import { copyText, escapeHtml, openModal, toast } from "./ui.js";
@@ -26,6 +26,7 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
   let busy = false;
   let message = { text: "", type: "" };
   let slugTimer = null;
+  let slugEdited = false;
   let closeFn = null;
   let historyItems = [];
   let deployState = null;
@@ -57,7 +58,7 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
           <small>6–30 位小写字母、数字或连字符</small>
         </div>
         <div class="publish-url-row">
-          <span class="publish-url-prefix">${escapeHtml(origin)}/p/</span>
+          <span class="publish-url-prefix">${escapeHtml(origin + withBase("/p/"))}</span>
           <input id="publishSlug" class="publish-slug" type="text" maxlength="30" spellcheck="false" autocomplete="off" placeholder="my-app-2026" aria-label="站点地址">
           <span class="publish-url-suffix">/</span>
         </div>
@@ -134,7 +135,7 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
             <div class="pub-state-main">
               <strong>${label} <span class="pub-version">v${pub.live_version || version}</span></strong>
               <p>${escapeHtml(liveInfo)}</p>
-              <a class="pub-url" href="${escapeHtml(pub.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>
+              <a class="pub-url" href="${escapeHtml(withBase(pub.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>
             </div>
             <div class="pub-state-actions">
               ${pub.status === "live" ? `<button class="btn btn-ghost btn-xs" type="button" data-pub-action="open">${icon("external")}<span>打开</span></button>` : ""}
@@ -269,12 +270,8 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
         render();
         try {
           const res = await api.publishCheck(current.id, slug || "");
-          if (updateInput) {
-            checkData = res;
-            els.slug.value = res.slug || "";
-          } else {
-            checkData = res;
-          }
+          checkData = res;
+          if (updateInput && !slugEdited) els.slug.value = res.slug || "";
           checking = false;
           render();
           return res;
@@ -640,7 +637,7 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
           return;
         }
         if (action === "open") {
-          window.open(pub.url, "_blank", "noopener,noreferrer");
+          window.open(withBase(pub.url), "_blank", "noopener,noreferrer");
           return;
         }
         if (action === "pause") {
@@ -688,6 +685,7 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
       els.closeBtn.addEventListener("click", () => close("close"));
       els.submit.addEventListener("click", submit);
       els.slug.addEventListener("input", () => {
+        slugEdited = true;
         message = { text: "", type: "" };
         const value = els.slug.value.trim().toLowerCase();
         if (els.slug.value !== value) els.slug.value = value;

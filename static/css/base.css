@@ -180,3 +180,114 @@ textarea.field-input { height: auto; padding: 11px 14px; line-height: 1.6; resiz
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ------------------------------ Cloud account ------------------------------ */
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  max-width: 190px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.account-chip:hover { background: #fff; border-color: var(--line-strong); color: var(--ink); }
+.account-chip .ico { width: 15px; height: 15px; flex-shrink: 0; }
+.account-chip span { overflow: hidden; text-overflow: ellipsis; }
+.account-chip-side {
+  width: 100%;
+  max-width: none;
+  height: 38px;
+  justify-content: flex-start;
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.72);
+  border-radius: 12px;
+  padding: 0 12px;
+  font-size: 0.76rem;
+}
+.account-chip-side:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.18); color: #fff; }
+@media (max-width: 720px) {
+  .nav-shell .account-chip { max-width: 112px; padding: 0 10px; }
+}
+
+/* -------------------------------- Auth gate -------------------------------- */
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 32px 18px;
+  background:
+    radial-gradient(720px 420px at 18% 0%, rgba(66, 103, 255, 0.14), transparent 68%),
+    radial-gradient(620px 380px at 88% 100%, rgba(255, 154, 77, 0.13), transparent 70%),
+    var(--bg);
+}
+.auth-card {
+  width: min(430px, 100%);
+  padding: 34px 32px 28px;
+  border-radius: 28px;
+  background: var(--surface);
+  border: 1px solid rgba(17, 17, 20, 0.08);
+  box-shadow: 0 30px 80px rgba(17, 17, 20, 0.12), 0 2px 6px rgba(17, 17, 20, 0.04);
+}
+.auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+.auth-brand .logo-mark { width: 42px; height: 42px; border-radius: 13px; }
+.auth-brand strong { display: block; font-size: 1.05rem; font-weight: 800; letter-spacing: -0.02em; }
+.auth-brand small { display: block; margin-top: 1px; font-size: 0.76rem; color: var(--muted); }
+.auth-title { font-size: 1.55rem; font-weight: 800; letter-spacing: -0.035em; margin-bottom: 8px; }
+.auth-sub { font-size: 0.88rem; line-height: 1.75; color: var(--muted); margin-bottom: 20px; }
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  margin-bottom: 20px;
+}
+.auth-tabs button {
+  height: 36px;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--muted);
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.auth-tabs button:hover { color: var(--ink); }
+.auth-tabs button.is-active { background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(17, 17, 20, 0.08); }
+.auth-form { display: flex; flex-direction: column; gap: 14px; }
+.auth-field { display: flex; flex-direction: column; gap: 6px; }
+.auth-field > span { font-size: 0.8rem; font-weight: 650; color: var(--ink-soft); }
+.auth-message {
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 0.83rem;
+  line-height: 1.55;
+}
+.auth-message.is-error { background: var(--red-soft); color: #a82a24; }
+.auth-submit { width: 100%; margin-top: 4px; }
+.auth-foot { margin-top: 16px; text-align: center; font-size: 0.83rem; color: var(--muted); }
+.auth-foot .link-btn { margin-left: 4px; color: var(--blue-strong); font-weight: 650; }
+.auth-foot .link-btn:hover { text-decoration: underline; }
+.auth-note {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 0.76rem;
+  line-height: 1.65;
+  color: var(--muted-2);
+}
+.auth-note .ico { width: 15px; height: 15px; flex-shrink: 0; margin-top: 2px; }
+@media (max-width: 480px) {
+  .auth-page { padding: 16px 12px; align-items: start; }
+  .auth-card { padding: 26px 20px 22px; border-radius: 22px; }
+}
