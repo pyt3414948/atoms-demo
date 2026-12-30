@@ -491,6 +491,7 @@ async function handleGenerate(request, env, user, projectId) {
 
   let controllerRef = null;
   let closed = false;
+  let heartbeat = null;
   const emit = (event, data) => {
     if (closed || !controllerRef) return false;
     try {
@@ -643,6 +644,10 @@ async function handleGenerate(request, env, user, projectId) {
         }
       }
       if (acquired) busyProjects.delete(pid);
+      if (heartbeat) {
+        clearInterval(heartbeat);
+        heartbeat = null;
+      }
       closed = true;
       try {
         if (controllerRef) controllerRef.close();
@@ -655,11 +660,27 @@ async function handleGenerate(request, env, user, projectId) {
   const stream = new ReadableStream({
     start(controller) {
       controllerRef = controller;
+      // SSE comment heartbeat: keeps proxies/gateways from treating a slow
+      // Turso write or cold start as an idle connection. Ignored by the client.
+      heartbeat = setInterval(() => {
+        if (closed || !controllerRef) return;
+        try {
+          controllerRef.enqueue(encoder.encode(": keepalive\n\n"));
+        } catch (_error) {
+          closed = true;
+          run.cancelled = true;
+        }
+      }, 8000);
+      if (heartbeat && typeof heartbeat.unref === "function") heartbeat.unref();
       runTask();
     },
     cancel() {
       closed = true;
       run.cancelled = true;
+      if (heartbeat) {
+        clearInterval(heartbeat);
+        heartbeat = null;
+      }
     },
   });
   return new Response(stream, {

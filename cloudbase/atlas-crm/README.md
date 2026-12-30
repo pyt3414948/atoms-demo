@@ -98,7 +98,7 @@ py -3.11 cloudbase\atlas-crm\build.py
 
 1. 进入 CloudBase 控制台 → 云函数 → 新建云函数，类型选 **HTTP 云函数**（如果只看到普通云函数，也可先建普通云函数，再在「HTTP 访问服务」里把路径 `/` 关联到它），名称如 `atlas-crm`。
 2. 运行环境选控制台提供的 **Node.js 24**（如 `Nodejs24.11` / `24.14`；V2 只有 Node.js 24 可选，这是正常的）。
-3. 规格 / 超时按免费体验版允许的默认值即可；如果控制台允许选择超时，可先保持较小值，实测后再调整。
+3. 规格 / 超时：**超时时间请设为 60 秒（至少 30 秒）**，不要使用默认的 3–5 秒。演示生成本身约 2–4 秒，但云函数冷启动 + 跨境访问 Turso 偶发变慢时可能超过短超时；函数被超时终止会直接切断 SSE 流，浏览器表现为 `stream_interrupted`「与生成服务的连接提前结束」，且日志里可能没有 `[builder]` 错误行。规格选最低档 0.5 核 1 GB 即可。`cloudbaserc.example.json` 中示例超时已改为 60。
 4. 代码上传方式选 **上传 ZIP 包 / 通过代码包创建**，选择 `dist\atlas-crm-cloudbase.zip`。不要上传 `dist\atlas-crm\` 的上一级目录，否则 zip 根目录不对、`scf_bootstrap` 无法启动。
 5. 在函数配置 → **环境变量** 中添加：
    - `TURSO_DATABASE_URL`：填 `.secrets\turso_url.txt` 的完整内容（`libsql://…` 或 `https://…` 均可）；
@@ -235,6 +235,7 @@ ATOMS_EMAIL="you@example.com" ATOMS_PASSWORD="..." \
 
 - **请求 ID**：`server.mjs` 为每个请求生成 `req_…` 并回传 `X-Request-Id`；平台错误 JSON 统一包含 `error.request_id`，日志前缀 `[builder] request failed (request_id=…)` / `[builder] generation failed (request_id=…, project_id=…)` 可用同一 ID 在 CloudBase 日志中检索。完整堆栈只写日志，不返回给浏览器；`internal` 错误在 SSE 中附带简短异常信息与请求 ID。
 - **错误卡片**：生成失败时对话中显示错误卡片（保留原有视觉风格），包含错误信息、中文错误码说明、HTTP 状态、请求 ID、时间戳，以及「重试」「复制错误详情」按钮（复制内容含时间、错误码、请求 ID、项目、页面与浏览器信息）。
+- **流中断排查（`stream_interrupted`）**：错误卡片里的请求 ID 通常是 CloudBase 网关传入的 UUID 形式 `x-request-id`（不是服务端 `req_…`）。若在云函数日志里按该 ID 找不到 `[builder] generation failed` / `[builder] request failed` 记录，说明函数实例在发出终止事件前已被终止（最常见是**云函数超时时间过短**）。处理：控制台把 `atlas-crm` 云函数的超时时间调到 **60 秒**；同时演示流水线的模拟等待已整体压缩（约 1 秒），服务端每 8 秒发送 SSE 注释心跳 `: keepalive` 防止网关空闲断连；新项目流在写回任何内容前中断时，前端会自动清理服务端留下的空占位项目。
 - **持久化**：服务端在 SSE 流内失败时直接写入项目 `messages`；客户端在网关/网络/非 SSE 响应等流外失败时调用 `POST /builder/api/projects/:id/messages` 补写（同一错误自动去重）。刷新页面或重新打开项目后错误卡片仍在；重试成功或手动重试时删除对应错误记录。新项目在保存前失败时错误暂存于浏览器 `sessionStorage`，刷新 `#/app/new` 不会丢失。
 - **落地页与移动端**：模板创建等落地页操作失败时，除 8 秒错误 toast 外，顶部显示可关闭的持久错误横幅（含错误码 / HTTP 状态 / 请求 ID）；窄屏（≤980px）生成失败会自动切回「对话」标签，错误卡片不会被预览面板遮挡。
 - 静态资源（JS/CSS）改为 `Cache-Control: no-cache`，避免浏览器继续使用旧前端而看不到新的错误提示（HTML 仍为 `no-store`）。

@@ -9,7 +9,7 @@
       "type": "HTTP",
       "dir": "./dist/atlas-crm",
       "runtime": "Nodejs24.11",
-      "timeout": 3,
+      "timeout": 60,
       "installDependency": false,
       "public": true,
       "gatewayPath": "/",

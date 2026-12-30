@@ -1287,7 +1287,10 @@ export async function runDemoPipeline({
   prompt = String(prompt || "").trim();
   const engineMode = "demo";
   const checkCancel = () => { if (isCancelled()) { const err = new Error("cancelled"); err.code = "cancelled"; throw err; } };
-  const wait = async (ms = delayMs) => { if (ms > 0) await sleep(ms); checkCancel(); };
+  // Demo pacing: keep the agent timeline readable while staying well inside
+  // short HTTP gateway / cloud-function timeouts (Turso round-trips add latency).
+  const pace = ms => Math.round(ms * 0.45);
+  const wait = async (ms = delayMs) => { const delay = pace(ms); if (delay > 0) await sleep(delay); checkCancel(); };
   const prevArtifacts = JSON.parse(JSON.stringify(existingArtifacts || {}));
   const prevWorkflow = JSON.parse(JSON.stringify(existingWorkflow || { stage: "idle", plan_approved: false, last_mode: null }));
   const prevCloud = cloud ?? null;

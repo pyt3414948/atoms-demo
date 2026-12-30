@@ -1658,6 +1658,21 @@ export async function renderWorkspace(root, route, ctx) {
     const payload = { prompt, mode };
     if (approvePlan) payload.approve_plan = true;
     const meta = { prompt, mode, approve_plan: approvePlan };
+    // If a brand-new generation is cut off after the server announced a project
+    // id but before any turn was written, remove the empty placeholder project
+    // (e.g. after a cloud-function timeout killed the stream). Never deletes a
+    // project that already has a version, files or messages.
+    const cleanupOrphanNewProject = () => {
+      if (!targetWasNew || !pendingProject || !pendingProject.id) return;
+      const orphanId = pendingProject.id;
+      api.project(orphanId).then((res) => {
+        const p = res && res.project;
+        if (p && !Number(p.version || 0) && !(p.files || []).length && !(p.messages || []).length) {
+          return api.deleteProject(orphanId);
+        }
+        return null;
+      }).catch(() => {});
+    };
     try {
       const streamInfo = await streamGeneration(targetPath, payload, {
         signal: abortController.signal,
@@ -1665,8 +1680,9 @@ export async function renderWorkspace(root, route, ctx) {
       });
       if (generating && !destroyed) {
         // The SSE stream ended without a terminal event.
+        cleanupOrphanNewProject();
         failGeneration(
-          "与生成服务的连接提前结束（可能是网络中断、网关超时或服务异常），请重试。",
+          "与生成服务的连接提前结束（可能是网络中断、服务超时或网关中断），请重试。",
           "stream_interrupted",
           meta,
           { requestId: streamInfo && streamInfo.requestId ? streamInfo.requestId : "" }
@@ -1675,6 +1691,7 @@ export async function renderWorkspace(root, route, ctx) {
     } catch (error) {
       console.error("[builder] generation failed:", error && error.stack ? error.stack : error);
       if (!destroyed) {
+        cleanupOrphanNewProject();
         failGeneration(
           "生成失败：" + (error && error.message ? String(error.message).slice(0, 300) : String(error || "未知错误")),
           "internal",
