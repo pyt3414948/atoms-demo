@@ -63,6 +63,17 @@ function newRunId() {
   return "run_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 }
 
+function newRequestId() {
+  return "req_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+}
+
+function requestIdOf(request) {
+  if (request && request._requestId) return request._requestId;
+  const id = newRequestId();
+  if (request) request._requestId = id;
+  return id;
+}
+
 // ---------------------------------------------------------------------------
 // Response helpers
 // ---------------------------------------------------------------------------
@@ -101,11 +112,22 @@ function redirect(location, status = 302) {
 }
 
 function errorResponse(request, error) {
+  const requestId = requestIdOf(request);
   if (error instanceof EngineError) {
-    return json(request, error.status || 400, { error: { message: error.message, code: error.code || "error" } });
+    return json(
+      request,
+      error.status || 400,
+      { error: { message: error.message, code: error.code || "error", request_id: requestId } },
+      { "X-Request-Id": requestId },
+    );
   }
-  console.error("[builder] request failed:", error && error.stack ? error.stack : error);
-  return json(request, 500, { error: { message: "服务器内部错误", code: "internal" } });
+  console.error(`[builder] request failed (request_id=${requestId}):`, error && error.stack ? error.stack : error);
+  return json(
+    request,
+    500,
+    { error: { message: "服务器内部错误，请稍后重试", code: "internal", request_id: requestId } },
+    { "X-Request-Id": requestId },
+  );
 }
 
 function htmlPage(status, title, message) {
@@ -229,7 +251,7 @@ function serveStatic(request, rawRel) {
   const body = asset.text !== undefined ? asset.text : Buffer.from(asset.b64 || "", "base64");
   return respond(request, 200, body, {
     "Content-Type": asset.type || mimeFor(rel),
-    "Cache-Control": rel === "index.html" ? "no-cache" : "public, max-age=300",
+    "Cache-Control": "no-cache",
     "X-Content-Type-Options": "nosniff",
   });
 }
@@ -436,6 +458,7 @@ async function handleRuntime(request, env, sub, method) {
 // Generation (SSE over streaming fetch)
 // ---------------------------------------------------------------------------
 async function handleGenerate(request, env, user, projectId) {
+  const requestId = requestIdOf(request);
   const body = await readJson(request);
   const prompt = String(body.prompt || "").trim();
   const mode = String(body.mode || "build");
@@ -572,14 +595,44 @@ async function handleGenerate(request, env, user, projectId) {
       });
       emit("done", { project: commit });
     } catch (error) {
-      if (error instanceof EngineError) {
-        if (newProject) cleanup = true;
-        emit("error", { message: error.message, code: error.code || "error" });
+      const isEngine = error instanceof EngineError;
+      const code = isEngine ? (error.code || "error") : "internal";
+      let message;
+      if (isEngine) {
+        message = error.message;
       } else {
-        console.error("[builder] generation failed:", error && error.stack ? error.stack : error);
-        if (newProject) cleanup = true;
-        emit("error", { message: "生成失败：" + (error && error.message ? error.message : String(error)), code: "internal" });
+        console.error(`[builder] generation failed (request_id=${requestId}, project_id=${pid}):`, error && error.stack ? error.stack : error);
+        const detail = String(error && error.message ? error.message : error || "未知错误").slice(0, 180);
+        message = `生成失败：${detail}（请求 ID：${requestId}）`;
       }
+      if (newProject) cleanup = true;
+      let persisted = null;
+      if (!newProject) {
+        try {
+          const saved = await store.appendErrorMessage(env, user.id, pid, {
+            content: message,
+            code,
+            requestId,
+            status: isEngine ? (error.status || 400) : 500,
+            retryPrompt: prompt,
+            retryMode: mode,
+            retryApprovePlan: approvePlan,
+          });
+          persisted = saved && saved.message ? saved.message : null;
+        } catch (persistError) {
+          console.error(
+            `[builder] failed to persist generation error (request_id=${requestId}, project_id=${pid}):`,
+            persistError && persistError.stack ? persistError.stack : persistError,
+          );
+        }
+      }
+      emit("error", {
+        message,
+        code,
+        request_id: requestId,
+        message_id: persisted ? persisted.id : "",
+        persisted: Boolean(persisted),
+      });
     } finally {
       activeRuns.delete(runId);
       if (cleanup && newProject) {
@@ -740,6 +793,15 @@ async function handleApi(request, env, user, sub, method) {
       const cancelled = cancelProjectRuns(pid, user.id);
       return json(request, 200, { ok: true, pid, cancelled });
     }
+    if (action === "messages" && tail.length === 0 && method === "POST") {
+      const body = await readJson(request);
+      const saved = await store.appendErrorMessage(env, user.id, pid, body);
+      return json(request, 201, saved);
+    }
+    if (action === "messages" && tail.length === 1 && method === "DELETE") {
+      const result = await store.deleteErrorMessage(env, user.id, pid, tail[0]);
+      return json(request, 200, result);
+    }
     if (action === "rename" && tail.length === 0 && method === "POST") {
       const body = await readJson(request);
       const project = await store.renameProject(env, user.id, pid, body.title || "", BASE);
@@ -878,6 +940,10 @@ async function route(request, env) {
 
 async function handleBuilderRequest(request, env) {
   try {
+    if (request && !request._requestId) {
+      const incoming = String(request.headers.get("x-request-id") || "").trim().slice(0, 80);
+      request._requestId = incoming || newRequestId();
+    }
     return await route(request, env || {});
   } catch (error) {
     return errorResponse(request, error);

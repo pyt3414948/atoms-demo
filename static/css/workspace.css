@@ -150,8 +150,10 @@
 /* Error bubble */
 .msg-error-card { padding: 13px 14px; border-radius: 16px; background: #fff7f6; border: 1px solid rgba(214, 69, 69, 0.22); }
 .msg-error-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 0.82rem; font-weight: 700; color: #a52a25; }
-.msg-error-head .ico { width: 15px; height: 15px; }
-.msg-error-card p { margin: 0 0 11px; font-size: 0.81rem; line-height: 1.65; color: #6f4340; overflow-wrap: anywhere; }
+.msg-error-head .ico { width: 15px; height: 15px; flex-shrink: 0; }
+.msg-error-time { margin-left: auto; font-size: 0.66rem; font-weight: 500; color: #a07672; }
+.msg-error-card p { margin: 0 0 8px; font-size: 0.81rem; line-height: 1.65; color: #6f4340; overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg-error-meta { margin: 0 0 10px; padding: 6px 8px; border-radius: 8px; background: rgba(214, 69, 69, 0.07); font-family: var(--font-mono); font-size: 0.65rem; line-height: 1.55; color: #8a5550; overflow-wrap: anywhere; user-select: text; }
 .msg-error-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .msg-error-actions .btn { height: 29px; padding: 0 10px; font-size: 0.74rem; }
 

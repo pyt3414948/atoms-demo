@@ -34,6 +34,48 @@ const AGENT_COLORS = {
 };
 const QUEUE_KEY = "atoms_followup_queue_v1";
 const QUEUE_LIMIT = 10;
+const LAST_ERROR_KEY = "atoms_last_error_v1";
+const ERROR_CODE_LABELS = {
+  internal: "服务器内部错误",
+  network: "网络连接失败",
+  stream_interrupted: "连接中断",
+  stream_unsupported: "浏览器不支持流式响应",
+  bad_response: "服务响应异常",
+  http_error: "请求失败",
+  unauthorized: "登录已过期",
+  forbidden: "没有权限",
+  not_found: "资源不存在",
+  busy: "项目正在生成中",
+  payload_too_large: "请求内容过大",
+  prompt_too_long: "需求描述过长",
+  invalid_prompt: "需求描述为空",
+  invalid_mode: "不支持的工作模式",
+  turso_error: "数据库错误",
+  turso_unreachable: "无法连接数据库",
+  store_error: "数据读写失败",
+  llm_config: "LLM 配置不完整",
+  aborted: "生成已取消",
+  error: "生成失败"
+};
+
+function readLastNewError() {
+  try {
+    const raw = sessionStorage.getItem(LAST_ERROR_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== "object" || !data.content) return null;
+    return data;
+  } catch (error) {
+    return null;
+  }
+}
+
+function saveLastNewError(data) {
+  try {
+    if (data) sessionStorage.setItem(LAST_ERROR_KEY, JSON.stringify(data));
+    else sessionStorage.removeItem(LAST_ERROR_KEY);
+  } catch (error) { /* storage unavailable */ }
+}
 
 const WELCOME_PROMPTS = [
   { emoji: "☕", title: "精品咖啡品牌官网", desc: "品牌故事 · 今日菜单 · 预约到店", prompt: "为「山雾咖啡」做一个有质感的精品咖啡品牌官网，包含今日菜单、品牌故事和预约到店。" },
@@ -171,12 +213,14 @@ export async function renderWorkspace(root, route, ctx) {
   let queueKey = isNew ? "__new__" : "";
   let queue = [];
   let editingQueueId = null;
+  let restoredPrompt = "";
 
   if (isNew) {
     const raw = sessionStorage.getItem("atoms_draft");
     if (raw) {
       try { draft = JSON.parse(raw); } catch (error) { draft = null; }
       sessionStorage.removeItem("atoms_draft");
+      if (draft && draft.prompt) saveLastNewError(null);
     }
   }
 
@@ -206,6 +250,26 @@ export async function renderWorkspace(root, route, ctx) {
     }
   } else {
     draft = draft || null;
+    if (!draft) {
+      const lastError = readLastNewError();
+      if (lastError) {
+        messages = [
+          {
+            role: "assistant",
+            error: true,
+            content: String(lastError.content || ""),
+            code: String(lastError.code || ""),
+            requestId: String(lastError.requestId || ""),
+            status: Number(lastError.status) || 0,
+            retryPrompt: String(lastError.retryPrompt || ""),
+            retryMeta: { mode: ["build", "plan", "ask"].includes(lastError.retryMode) ? lastError.retryMode : "build", approve_plan: !!lastError.retryApprovePlan },
+            ts: lastError.ts || new Date().toISOString()
+          }
+        ];
+        lastTitle = "";
+        restoredPrompt = String(lastError.retryPrompt || "");
+      }
+    }
   }
   queue = loadQueue(queueKey);
 
@@ -779,15 +843,26 @@ export async function renderWorkspace(root, route, ctx) {
       return `<div class="msg msg-user"><div class="msg-bubble">${tag}${escapeHtml(msg.content).replace(/\n/g, "<br>")}</div></div>`;
     }
     if (msg.error) {
+      const code = String(msg.code || "");
+      const requestId = String(msg.requestId || msg.request_id || "");
+      const status = Number(msg.status) || 0;
+      const codeLabel = ERROR_CODE_LABELS[code] || "";
+      const metaBits = [];
+      if (code) metaBits.push(`错误码：${code}${codeLabel && codeLabel !== code ? `（${codeLabel}）` : ""}`);
+      if (status) metaBits.push(`HTTP ${status}`);
+      if (requestId) metaBits.push(`请求 ID：${requestId}`);
+      const metaLine = metaBits.length ? `<div class="msg-error-meta">${metaBits.map(escapeHtml).join(" · ")}</div>` : "";
       return `
         <div class="msg msg-assistant msg-soft-error">
           <span class="msg-avatar">${BRAND_MARK_SVG}</span>
           <div class="msg-body">
-            <div class="msg-error-card" role="alert">
-              <div class="msg-error-head">${icon("alertCircle")} 这次生成没有完成</div>
+            <div class="msg-error-card" role="alert" data-error-code="${escapeHtml(code || "error")}">
+              <div class="msg-error-head">${icon("alertCircle")} 这次生成没有完成${msg.ts ? `<span class="msg-error-time">${escapeHtml(formatClock(msg.ts))}</span>` : ""}</div>
               <p>${escapeHtml(msg.content)}</p>
+              ${metaLine}
               <div class="msg-error-actions">
                 <button class="btn btn-dark btn-xs" type="button" data-retry="${index}">${icon("refresh")} 重试</button>
+                <button class="btn btn-outline btn-xs" type="button" data-copy-error="${index}">${icon("copy")} 复制错误详情</button>
                 ${msg.code && /llm|config|key/.test(msg.code) ? `<button class="btn btn-outline btn-xs" type="button" data-action="open-settings">${icon("settings")} 检查 LLM 配置</button>` : ""}
               </div>
             </div>
@@ -1386,21 +1461,76 @@ export async function renderWorkspace(root, route, ctx) {
     if (queue.length) maybeRunQueue(420);
   }
 
-  function failGeneration(message, code, meta = {}) {
+  const pendingErrorPersists = new WeakMap();
+
+  function persistErrorMessage(payload) {
+    if (!project || !project.id) return Promise.resolve(null);
+    return api.appendMessage(project.id, payload)
+      .then((res) => (res && res.message ? res.message : null))
+      .catch(() => null);
+  }
+
+  async function copyErrorMessage(index) {
+    const msg = messages[index];
+    if (!msg || !msg.error) return;
+    const requestId = msg.requestId || msg.request_id || "";
+    const lines = [
+      "Atoms Demo 生成错误详情",
+      `时间：${msg.ts || ""}`,
+      `错误信息：${msg.content || ""}`,
+      `错误码：${msg.code || "unknown"}`,
+    ];
+    if (requestId) lines.push(`请求 ID：${requestId}`);
+    if (msg.status) lines.push(`HTTP 状态：${msg.status}`);
+    lines.push(`项目：${project ? `${project.title || ""}（${project.id}）` : "新项目（未保存）"}`);
+    lines.push(`页面：${location.href}`);
+    lines.push(`浏览器：${navigator.userAgent}`);
+    const ok = await copyText(lines.join("\n"));
+    toast(ok ? "错误详情已复制，可以发给开发者排查" : "复制失败，请手动选择错误信息复制", ok ? "success" : "error");
+  }
+
+  function failGeneration(message, code, meta = {}, info = {}) {
     const context = runContext || {};
     const wasNew = context.wasNew !== undefined ? context.wasNew : (isNew && !project);
     clearRunState();
     setComposerBusy(false);
     el.titleInput.value = project ? project.title : "";
-    messages.push({
+    const errorCode = code || info.code || "";
+    const requestId = info.requestId || info.request_id || "";
+    const errorMsg = {
       role: "assistant",
       error: true,
       content: message || "生成失败，请稍后重试。",
-      code: code || "",
+      code: errorCode,
+      requestId,
+      status: Number(info.status) || 0,
       retryPrompt: meta.prompt || context.prompt || "",
       retryMeta: { mode: meta.mode || context.mode || "build", approve_plan: !!meta.approve_plan },
       ts: new Date().toISOString()
-    });
+    };
+    if (info.messageId || info.message_id) errorMsg.id = info.messageId || info.message_id;
+    messages.push(errorMsg);
+    if (errorCode !== "aborted") {
+      const persistPayload = {
+        content: errorMsg.content,
+        code: errorMsg.code,
+        requestId: errorMsg.requestId,
+        status: errorMsg.status,
+        retryPrompt: errorMsg.retryPrompt,
+        retryMode: errorMsg.retryMeta.mode,
+        retryApprovePlan: errorMsg.retryMeta.approve_plan
+      };
+      if (wasNew && !project) {
+        saveLastNewError({ ...persistPayload, ts: errorMsg.ts });
+      } else if (project && project.id && !info.persisted) {
+        const task = persistErrorMessage(persistPayload).then((saved) => {
+          if (saved && saved.id) errorMsg.id = saved.id;
+          return saved;
+        });
+        pendingErrorPersists.set(errorMsg, task);
+        task.finally(() => pendingErrorPersists.delete(errorMsg));
+      }
+    }
     renderMessages();
     renderQuickChips();
     renderTeamViewPane();
@@ -1409,13 +1539,15 @@ export async function renderWorkspace(root, route, ctx) {
     updateModeChips();
     updateComposerPlaceholder();
     renderQueue();
+    if (window.innerWidth <= 980) setMobileTab("chat");
     if (wasNew && (meta.prompt || context.prompt)) {
       el.chatInput.value = meta.prompt || context.prompt;
       autoResizeInput();
     }
-    setTopStatus(code === "aborted" ? "已取消" : "生成失败", code === "aborted" ? "idle" : "error");
-    if (code !== "aborted") {
-      toast(code === "llm_config" ? "LLM 还没有配置完整，请检查配置" : "生成失败，详情已显示在对话中", "error");
+    scrollChatToBottom();
+    setTopStatus(errorCode === "aborted" ? "已取消" : "生成失败", errorCode === "aborted" ? "idle" : "error");
+    if (errorCode !== "aborted") {
+      toast(errorCode === "llm_config" ? "LLM 还没有配置完整，请检查配置" : "生成失败，详情已显示在对话中", "error");
     }
   }
 
@@ -1463,7 +1595,7 @@ export async function renderWorkspace(root, route, ctx) {
       return;
     }
     if (event === "error") {
-      failGeneration(data && data.message, data && data.code, meta);
+      failGeneration(data && data.message, data && data.code, meta, data || {});
       return;
     }
     if (event === "aborted") {
@@ -1487,6 +1619,7 @@ export async function renderWorkspace(root, route, ctx) {
     if (targetWasNew) {
       messages = [];
       lastTitle = "";
+      saveLastNewError(null);
     }
     const userMsg = { role: "user", content: prompt, ts: new Date().toISOString(), local: true, mode };
     messages.push(userMsg);
@@ -1524,13 +1657,31 @@ export async function renderWorkspace(root, route, ctx) {
     const targetPath = targetWasNew ? "/api/generate" : `/api/projects/${encodeURIComponent(project.id)}/generate`;
     const payload = { prompt, mode };
     if (approvePlan) payload.approve_plan = true;
-    await streamGeneration(targetPath, payload, {
-      signal: abortController.signal,
-      onEvent: (event, data) => handleStreamEvent(event, data, { prompt, mode, approve_plan: approvePlan })
-    });
-    if (generating && !destroyed) {
-      // The SSE stream ended without a terminal event.
-      failGeneration("与生成服务的连接提前结束，请重试。", "stream_interrupted", { prompt, mode, approve_plan: approvePlan });
+    const meta = { prompt, mode, approve_plan: approvePlan };
+    try {
+      const streamInfo = await streamGeneration(targetPath, payload, {
+        signal: abortController.signal,
+        onEvent: (event, data) => handleStreamEvent(event, data, meta)
+      });
+      if (generating && !destroyed) {
+        // The SSE stream ended without a terminal event.
+        failGeneration(
+          "与生成服务的连接提前结束（可能是网络中断、网关超时或服务异常），请重试。",
+          "stream_interrupted",
+          meta,
+          { requestId: streamInfo && streamInfo.requestId ? streamInfo.requestId : "" }
+        );
+      }
+    } catch (error) {
+      console.error("[builder] generation failed:", error && error.stack ? error.stack : error);
+      if (!destroyed) {
+        failGeneration(
+          "生成失败：" + (error && error.message ? String(error.message).slice(0, 300) : String(error || "未知错误")),
+          "internal",
+          meta,
+          {}
+        );
+      }
     }
   }
 
@@ -1570,14 +1721,31 @@ export async function renderWorkspace(root, route, ctx) {
     return runPrompt(prompt, { ...options, mode, fromQueue: false });
   }
 
-  function handleRetry(errorIndex) {
+  async function handleRetry(errorIndex) {
     const err = messages[errorIndex];
-    if (!err || !err.error || !err.retryPrompt) return;
-    const meta = err.retryMeta || {};
-    const prompt = err.retryPrompt;
+    if (!err || !err.error) return;
+    const prompt = err.retryPrompt || err.retry_prompt || "";
+    if (!prompt) {
+      toast("这条错误记录缺少原始需求，请在下方重新输入需求", "error");
+      return;
+    }
+    const meta = err.retryMeta || { mode: err.retry_mode || "build", approve_plan: !!err.retry_approve_plan };
+    // If the client-side persistence POST is still in flight, wait for the
+    // server-assigned message id so the retry also removes that stored error.
+    const pendingPersist = pendingErrorPersists.get(err);
+    if (pendingPersist) {
+      try { await pendingPersist; } catch (error) { /* ignore */ }
+    }
+    if (destroyed || generating) return;
+    const freshIndex = messages.indexOf(err);
+    if (freshIndex < 0) return;
+    if (err.id && project && project.id) {
+      api.deleteMessage(project.id, err.id).catch(() => {});
+    }
+    if (!project) saveLastNewError(null);
     const next = messages.slice();
-    next.splice(errorIndex, 1);
-    for (let i = Math.min(errorIndex - 1, next.length - 1); i >= 0; i -= 1) {
+    next.splice(freshIndex, 1);
+    for (let i = Math.min(freshIndex - 1, next.length - 1); i >= 0; i -= 1) {
       if (next[i].role === "user" && next[i].local) {
         next.splice(i, 1);
         break;
@@ -1965,6 +2133,11 @@ export async function renderWorkspace(root, route, ctx) {
       handleRetry(Number(retryEl.getAttribute("data-retry")));
       return;
     }
+    const copyErrorEl = target.closest("[data-copy-error]");
+    if (copyErrorEl) {
+      copyErrorMessage(Number(copyErrorEl.getAttribute("data-copy-error")));
+      return;
+    }
     const quickEl = target.closest("[data-quick]");
     if (quickEl) {
       el.chatInput.value = quickEl.getAttribute("data-quick") || "";
@@ -2025,12 +2198,17 @@ export async function renderWorkspace(root, route, ctx) {
       schedule(() => submitPrompt(draftPrompt), 90);
     }
   } else if (!project) {
+    if (restoredPrompt) {
+      el.chatInput.value = restoredPrompt;
+      autoResizeInput();
+    }
     schedule(() => { if (!destroyed) el.chatInput.focus(); }, 180);
   }
 
   /* ------------------------------ cleanup ------------------------------ */
   return function cleanupWorkspace() {
     destroyed = true;
+    if (isNew) saveLastNewError(null);
     clearAllTimers();
     if (abortController) {
       try { abortController.abort(); } catch (error) { /* ignore */ }

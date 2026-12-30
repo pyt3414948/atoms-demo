@@ -26,6 +26,7 @@ export function toast(message, type = "default") {
   while (root.children.length >= 3) root.firstElementChild.remove();
   const el = document.createElement("div");
   el.className = `toast${type === "error" ? " is-error" : type === "success" ? " is-success" : ""}`;
+  el.setAttribute("role", type === "error" ? "alert" : "status");
   const ico = document.createElement("span");
   ico.innerHTML = icon(type === "error" ? "alertCircle" : type === "success" ? "circleCheck" : "info");
   el.appendChild(ico.firstElementChild);
@@ -37,7 +38,7 @@ export function toast(message, type = "default") {
   window.setTimeout(() => {
     el.classList.remove("is-visible");
     window.setTimeout(() => el.remove(), 320);
-  }, type === "error" ? 4200 : 3000);
+  }, type === "error" ? 8000 : 3000);
 }
 
 /* ------------------------------- Time ------------------------------- */

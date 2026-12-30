@@ -213,6 +213,8 @@ ATOMS_EMAIL="you@example.com" ATOMS_PASSWORD="..." \
 | POST | `/builder/api/generate` | 新建项目并 SSE 演示生成 `{prompt, mode, approve_plan}` |
 | POST | `/builder/api/projects/:id/generate` | 在已有项目上 SSE 生成 |
 | POST | `/builder/api/runs/:runId/cancel`、`/api/projects/:id/cancel` | 取消进行中的生成 |
+| POST | `/builder/api/projects/:id/messages` | 持久化一条生成失败消息（仅追加 `role:"assistant"` 的错误记录，不创建版本；2 分钟内相同错误自动去重） |
+| DELETE | `/builder/api/projects/:id/messages/:mid` | 删除一条失败消息（重试或人工移除时调用；非错误消息返回 400 `invalid_operation`） |
 | POST | `/builder/api/projects/:id/rename\|restore` | 重命名 / 恢复历史版本 |
 | GET | `/builder/api/projects/:id/export` | 导出当前项目 ZIP |
 | GET | `/builder/api/projects/:id/publish` | 当前发布记录与历史 |
@@ -229,12 +231,22 @@ ATOMS_EMAIL="you@example.com" ATOMS_PASSWORD="..." \
 | ANY | `/builder/runtime/preview/:pid/api/…` | 预览运行时（平台 Cookie 登录且为所有者） |
 | ANY | `/builder/runtime/p/:slug/api/…` | 发布运行时（仅 live 公开；paused/unpublished 410 JSON，未知 404 JSON） |
 
+### 错误可见性与诊断（三期前增强）
+
+- **请求 ID**：`server.mjs` 为每个请求生成 `req_…` 并回传 `X-Request-Id`；平台错误 JSON 统一包含 `error.request_id`，日志前缀 `[builder] request failed (request_id=…)` / `[builder] generation failed (request_id=…, project_id=…)` 可用同一 ID 在 CloudBase 日志中检索。完整堆栈只写日志，不返回给浏览器；`internal` 错误在 SSE 中附带简短异常信息与请求 ID。
+- **错误卡片**：生成失败时对话中显示错误卡片（保留原有视觉风格），包含错误信息、中文错误码说明、HTTP 状态、请求 ID、时间戳，以及「重试」「复制错误详情」按钮（复制内容含时间、错误码、请求 ID、项目、页面与浏览器信息）。
+- **持久化**：服务端在 SSE 流内失败时直接写入项目 `messages`；客户端在网关/网络/非 SSE 响应等流外失败时调用 `POST /builder/api/projects/:id/messages` 补写（同一错误自动去重）。刷新页面或重新打开项目后错误卡片仍在；重试成功或手动重试时删除对应错误记录。新项目在保存前失败时错误暂存于浏览器 `sessionStorage`，刷新 `#/app/new` 不会丢失。
+- **落地页与移动端**：模板创建等落地页操作失败时，除 8 秒错误 toast 外，顶部显示可关闭的持久错误横幅（含错误码 / HTTP 状态 / 请求 ID）；窄屏（≤980px）生成失败会自动切回「对话」标签，错误卡片不会被预览面板遮挡。
+- 静态资源（JS/CSS）改为 `Cache-Control: no-cache`，避免浏览器继续使用旧前端而看不到新的错误提示（HTML 仍为 `no-store`）。
+
 ### 本地离线验证（模拟 Turso，未接触线上库）
 
-- 构建：`py -3 cloudbase\atlas-crm\build.py` 生成 `dist/atlas-crm/` 与约 321 KB 的 `dist/atlas-crm-cloudbase.zip`；所有产物 `node --check` 通过；zip 内 `scf_bootstrap` 权限 0755、LF 行尾，不含 `.secrets` / `data` / `__pycache__`。
+- 构建：`py -3 cloudbase\atlas-crm\build.py` 生成 `dist/atlas-crm/` 与约 325 KB 的 `dist/atlas-crm-cloudbase.zip`；所有产物 `node --check` 通过；zip 内 `scf_bootstrap` 权限 0755、LF 行尾，不含 `.secrets` / `data` / `__pycache__`。
 - 一期回归（`builder-test.mjs`）：**98 项通过，0 失败**。覆盖 `/builder` 重定向、静态资源、健康检查、注册/登录/Cookie/登出/令牌吊销、401、`/api/bootstrap`、设置校验（HTTP 422/501/200）、模板创建、项目 CRUD/重命名/恢复/导出 ZIP、SSE 事件顺序与内容、取消与新项目清理、多用户隔离、发布 check/publish/pause/resume/unpublish/历史/回滚、公开站点 404/410、预览鉴权与越权 404、deploy 501、应用重启后会话与项目持久化、仅新增 `atoms_*` 表且不产生意外表。
 - 二期接口端到端（`builder-phase2-test.mjs`）：**153 项通过，0 失败**。覆盖 SDK 与预览/发布 HTML 注入、模板不注入、预览网关 Cookie 校验（Bearer 不绕过、非所有者 404）、项目级运行时全部接口与状态码（health/schema、注册登录登出 me、首个用户 owner、API Key 与 scopes、集合 CRUD/字段校验/owner 隔离/admin 权限/filter/limit、对象存储上传/公开读取/隔离/重复/删除、事件与汇总、模拟订单与幂等 409、订阅与取消）、2 MB 对象上传与 2 MB 平台请求体 413 边界、发布运行时共享数据与暂停/取消发布 410、未知 slug 404、多项目隔离、未启用云项目 `cloud_disabled` 例外语义、删除项目级联清理云表、4 个本地项目迁移（dry-run、导入、版本/团队工件/云 Schema/live 快照恢复、ID 冲突重映射与 `--overwrite`、导入后线上运行时真实注册与线索 CRUD）。
 - 二期浏览器端到端（`builder-browser-test.mjs`，无头 Edge）：**32 项通过，0 失败**。除一期 UI 流程（注册/登录、落地页 7 模板、SSE 生成、发布、部署卡片 501 提示、退出重登）外，新增：`atlas-crm` 模板预览注入 `window.Atoms` 与预览 API base、界面注册成为 owner 并由运行时写入 4 条示例线索、界面新增客户写入 Turso、刷新预览后会话与线索仍在、发布后线上页面注入发布 API base、线上运行时登录读取共享数据、线上站点注册第二用户为 member 且看不到 owner 线索。
+- 错误可见性接口测试（`error-visibility-test.mjs`）：**21 项通过，0 失败**。覆盖错误 JSON 与响应头 `request_id`、非法 JSON、413、静态资源 `no-cache`、错误消息追加 / 去重 / 持久化 / 越权 404 / 非错误消息禁止删除 / 删除、SSE 流内 `busy` 错误由服务端持久化并携带 `request_id` 与 `message_id`、客户端重复上报自动去重。
+- 错误可见性浏览器端到端（`local-ui-error-test.mjs`，无头 Edge）：**16 项通过，0 失败**。覆盖强制 500 后错误卡片可见且含错误码 / 请求 ID / HTTP 状态、复制与重试按钮、客户端补写错误消息到项目、刷新后错误卡片仍在、重试成功后移除错误记录、落地页模板创建失败显示可关闭横幅、移动端失败自动切回对话标签、无未捕获异常。
 - Python 侧 `py -3 -m unittest discover -s tests`：17 组测试通过（模板文案与本地版行为未破坏）。
 - **未使用线上/共享 Turso 跑任何平台测试**；线上 CRM 已有真实数据，更新 zip 不会清空数据。
 

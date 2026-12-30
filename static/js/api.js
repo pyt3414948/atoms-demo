@@ -19,11 +19,12 @@ export function withBase(path) {
 }
 
 export class ApiError extends Error {
-  constructor(message, code = "error", status = 0) {
+  constructor(message, code = "error", status = 0, requestId = "") {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
+    this.requestId = requestId;
   }
 }
 
@@ -48,7 +49,8 @@ async function request(path, options = {}) {
   }
   if (!response.ok) {
     const err = data && data.error ? data.error : {};
-    throw new ApiError(err.message || `请求失败（HTTP ${response.status}）`, err.code || "http_error", response.status);
+    const requestId = (err && (err.request_id || err.requestId)) || response.headers.get("x-request-id") || "";
+    throw new ApiError(err.message || `请求失败（HTTP ${response.status}）`, err.code || "http_error", response.status, requestId);
   }
   return data || {};
 }
@@ -71,6 +73,8 @@ export const api = {
   restoreProject: (id, version) => request(`/api/projects/${encodeURIComponent(id)}/restore`, { method: "POST", body: { version } }),
   cancelRun: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }),
   cancelProject: (id) => request(`/api/projects/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+  appendMessage: (id, payload) => request(`/api/projects/${encodeURIComponent(id)}/messages`, { method: "POST", body: payload }),
+  deleteMessage: (id, messageId) => request(`/api/projects/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`, { method: "DELETE" }),
   publishCheck: (id, slug) => request(`/api/projects/${encodeURIComponent(id)}/publish/check`, { method: "POST", body: { slug } }),
   publishProject: (id, slug, force = false) => request(`/api/projects/${encodeURIComponent(id)}/publish`, { method: "POST", body: { slug, force } }),
   publishHistory: (id) => request(`/api/projects/${encodeURIComponent(id)}/publish/history`),
@@ -110,29 +114,58 @@ export async function streamGeneration(path, payload, { onEvent, signal }) {
   } catch (error) {
     if (error && error.name === "AbortError") {
       onEvent("aborted", {});
-      return;
+      return { requestId: "" };
     }
-    onEvent("error", { message: "无法连接到生成服务，请检查服务是否在运行。", code: "network" });
-    return;
+    onEvent("error", { message: "无法连接到生成服务，请检查网络或确认服务正在运行。", code: "network", status: 0 });
+    return { requestId: "" };
   }
+
+  const headerRequestId = response.headers.get("x-request-id") || "";
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
 
   if (!response.ok) {
     let message = `生成请求失败（HTTP ${response.status}）`;
     let code = "http_error";
+    let requestId = headerRequestId;
+    const raw = await response.text().catch(() => "");
+    if (raw) {
+      try {
+        const data = JSON.parse(raw);
+        if (data && data.error) {
+          message = data.error.message || message;
+          code = data.error.code || code;
+          requestId = data.error.request_id || data.error.requestId || requestId;
+        }
+      } catch (error) {
+        // Non-JSON error page (gateway/HTML). Keep the HTTP status visible.
+        if (/<html|<!doctype/i.test(raw)) message = `生成请求失败（HTTP ${response.status}），服务返回了错误页面，请稍后重试。`;
+      }
+    }
+    onEvent("error", { message, code, status: response.status, requestId });
+    return { requestId };
+  }
+
+  if (contentType && !contentType.includes("text/event-stream")) {
+    // A 200 response that is not an SSE stream: usually a gateway/login page.
+    const raw = await response.text().catch(() => "");
+    let message = `生成服务返回了非流式响应（HTTP ${response.status}，${contentType.split(";")[0] || "未知类型"}），请稍后重试。`;
+    let code = "bad_response";
+    let requestId = headerRequestId;
     try {
-      const data = await response.json();
+      const data = JSON.parse(raw);
       if (data && data.error) {
         message = data.error.message || message;
         code = data.error.code || code;
+        requestId = data.error.request_id || data.error.requestId || requestId;
       }
     } catch (error) { /* keep default */ }
-    onEvent("error", { message, code });
-    return;
+    onEvent("error", { message, code, status: response.status, requestId });
+    return { requestId };
   }
 
   if (!response.body) {
-    onEvent("error", { message: "当前浏览器不支持流式响应，请更换现代浏览器。", code: "stream_unsupported" });
-    return;
+    onEvent("error", { message: "当前浏览器不支持流式响应，请更换现代浏览器。", code: "stream_unsupported", status: response.status, requestId: headerRequestId });
+    return { requestId: headerRequestId };
   }
 
   const reader = response.body.getReader();
@@ -150,6 +183,9 @@ export async function streamGeneration(path, payload, { onEvent, signal }) {
     if (!dataLines.length) return;
     let data = {};
     try { data = JSON.parse(dataLines.join("\n")); } catch (error) { data = { raw: dataLines.join("\n") }; }
+    if ((eventName === "error" || eventName === "done" || eventName === "cancelled") && data && typeof data === "object" && !data.request_id && headerRequestId) {
+      data = { ...data, request_id: headerRequestId };
+    }
     onEvent(eventName, data);
   }
 
@@ -172,8 +208,11 @@ export async function streamGeneration(path, payload, { onEvent, signal }) {
   } catch (error) {
     if (error && error.name === "AbortError") {
       onEvent("aborted", {});
-      return;
+      return { requestId: headerRequestId };
     }
-    onEvent("error", { message: "与生成服务的连接中断了，请重试。", code: "stream_interrupted" });
+    const detail = error && error.message ? `（${String(error.message).slice(0, 80)}）` : "";
+    onEvent("error", { message: `与生成服务的连接中断了${detail}，请检查网络后重试。`, code: "stream_interrupted", status: response.status, requestId: headerRequestId });
+    return { requestId: headerRequestId };
   }
+  return { requestId: headerRequestId };
 }

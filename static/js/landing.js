@@ -68,6 +68,8 @@ function heroHtml(state) {
     </div>
   </header>
 
+  <div class="landing-error" id="landingError" role="alert" hidden></div>
+
   <main id="main-content">
     <section class="hero" id="top">
       <div class="hero-bg" aria-hidden="true">
@@ -715,9 +717,42 @@ export function renderLanding(root, ctx, options = {}) {
     });
   });
 
+  const landingError = root.querySelector("#landingError");
+  function hideLandingError() {
+    if (!landingError) return;
+    landingError.hidden = true;
+    landingError.innerHTML = "";
+  }
+  function showLandingError(error, fallback) {
+    if (!landingError) return;
+    const message = error && error.message ? String(error.message) : fallback || "操作失败，请稍后重试";
+    const code = error && error.code ? String(error.code) : "";
+    const requestId = error && error.requestId ? String(error.requestId) : "";
+    const status = error && error.status ? Number(error.status) : 0;
+    const bits = [];
+    if (code) bits.push(`错误码：${code}`);
+    if (status) bits.push(`HTTP ${status}`);
+    if (requestId) bits.push(`请求 ID：${requestId}`);
+    landingError.innerHTML = `
+      <span class="landing-error-icon">${icon("alertCircle")}</span>
+      <div class="landing-error-body">
+        <strong>操作没有完成</strong>
+        <p>${escapeHtml(message)}</p>
+        ${bits.length ? `<small>${escapeHtml(bits.join(" · "))}</small>` : ""}
+      </div>
+      <button type="button" class="landing-error-close" data-dismiss-landing-error aria-label="关闭错误提示">${icon("close")}</button>`;
+    landingError.hidden = false;
+  }
+  if (landingError) {
+    landingError.addEventListener("click", (event) => {
+      if (event.target.closest("[data-dismiss-landing-error]")) hideLandingError();
+    });
+  }
+
   async function useTemplate(slug, card) {
     if (loadingTemplate || !slug) return;
     loadingTemplate = true;
+    hideLandingError();
     const button = card ? card.querySelector("[data-use-template]") : null;
     const original = button ? button.innerHTML : "";
     if (button) {
@@ -735,6 +770,7 @@ export function renderLanding(root, ctx, options = {}) {
         button.disabled = false;
         button.innerHTML = original;
       }
+      showLandingError(error, "模板载入失败，请稍后重试");
       toast(error && error.message ? error.message : "模板载入失败，请稍后重试", "error");
     }
   }

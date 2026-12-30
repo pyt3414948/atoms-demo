@@ -10,6 +10,19 @@
 
 @keyframes floatY { 0%, 100% { translate: 0 0; } 50% { translate: 0 -9px; } }
 
+/* ---------------------------- Error banner ---------------------------- */
+.landing-error { position: fixed; top: 84px; left: 50%; transform: translateX(-50%); z-index: 95; width: min(840px, calc(100% - 32px)); display: flex; align-items: flex-start; gap: 10px; padding: 13px 14px; border-radius: 16px; background: #fff7f6; border: 1px solid rgba(214, 69, 69, 0.3); box-shadow: 0 16px 40px rgba(120, 30, 25, 0.16); color: #6f4340; }
+.landing-error[hidden] { display: none; }
+.landing-error-icon { flex-shrink: 0; width: 20px; height: 20px; color: #a52a25; margin-top: 1px; }
+.landing-error-icon .ico { width: 20px; height: 20px; }
+.landing-error-body { flex: 1; min-width: 0; }
+.landing-error-body strong { display: block; margin-bottom: 3px; font-size: 0.86rem; font-weight: 750; color: #a52a25; }
+.landing-error-body p { margin: 0; font-size: 0.82rem; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.landing-error-body small { display: block; margin-top: 6px; font-family: var(--font-mono); font-size: 0.66rem; line-height: 1.5; color: #8a5550; overflow-wrap: anywhere; user-select: text; }
+.landing-error-close { flex-shrink: 0; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; color: #8a5550; transition: background 0.2s ease, color 0.2s ease; }
+.landing-error-close:hover { background: rgba(214, 69, 69, 0.12); color: #a52a25; }
+.landing-error-close .ico { width: 15px; height: 15px; }
+
 /* ------------------------------- Navigation ------------------------------- */
 .site-nav { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); width: min(1180px, calc(100% - 32px)); z-index: 90; }
 .nav-shell {

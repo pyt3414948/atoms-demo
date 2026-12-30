@@ -55,11 +55,16 @@ function isBuilderPath(pathname) {
   return pathname === "/builder" || pathname.startsWith("/builder/");
 }
 
-async function pipeResponse(res, response, method) {
+function newRequestId() {
+  return "req_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+}
+
+async function pipeResponse(res, response, method, requestId) {
   const responseHeaders = {};
   response.headers.forEach((value, key) => {
     responseHeaders[key] = value;
   });
+  if (requestId && !responseHeaders["x-request-id"]) responseHeaders["x-request-id"] = requestId;
   // The request body has already been fully read, so no Content-Length rewrite
   // is needed; Node uses chunked encoding when no length is present.
   res.writeHead(response.status, responseHeaders);
@@ -101,6 +106,8 @@ async function pipeResponse(res, response, method) {
 }
 
 const server = http.createServer(async (req, res) => {
+  const incomingId = typeof req.headers["x-request-id"] === "string" ? req.headers["x-request-id"].trim().slice(0, 80) : "";
+  const requestId = incomingId || newRequestId();
   try {
     const method = (req.method || "GET").toUpperCase();
     const url = new URL(req.url || "/", "http://localhost");
@@ -123,8 +130,9 @@ const server = http.createServer(async (req, res) => {
         error: {
           message: isRuntimeUpload ? "请求体过大（运行时文件上传上限 3 MB 的 base64 请求）" : "请求体过大（上限 2 MB）",
           code: "payload_too_large",
+          request_id: requestId,
         },
-      });
+      }, { "X-Request-Id": requestId });
       return;
     }
 
@@ -138,6 +146,7 @@ const server = http.createServer(async (req, res) => {
         headers.set(key, value);
       }
     }
+    headers.set("x-request-id", requestId);
 
     const init = { method, headers };
     if (method !== "GET" && method !== "HEAD" && size > 0) {
@@ -148,11 +157,11 @@ const server = http.createServer(async (req, res) => {
     const response = isBuilderPath(url.pathname)
       ? await builder.fetch(request, env)
       : await worker.fetch(request, env);
-    await pipeResponse(res, response, method);
+    await pipeResponse(res, response, method, requestId);
   } catch (error) {
-    console.error("[atlas-crm] request failed:", error && error.stack ? error.stack : error);
+    console.error(`[atlas-crm] request failed (request_id=${requestId}):`, error && error.stack ? error.stack : error);
     if (!res.headersSent) {
-      sendJson(res, 500, { error: { message: "服务器内部错误", code: "internal" } });
+      sendJson(res, 500, { error: { message: "服务器内部错误，请稍后重试", code: "internal", request_id: requestId } }, { "X-Request-Id": requestId });
     } else if (!res.writableEnded) {
       res.end();
     }

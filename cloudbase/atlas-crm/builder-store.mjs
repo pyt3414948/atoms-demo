@@ -974,6 +974,81 @@ export async function writeTurn(env, userId, pid, input) {
   return projectDetail(meta, nextFiles, input.base || "/builder");
 }
 
+function sanitizeErrorMessageInput(input) {
+  const src = input && typeof input === "object" ? input : {};
+  const content = String(src.content || "").trim().slice(0, 2000) || "生成失败，请稍后重试。";
+  const code = String(src.code || "").trim().slice(0, 64);
+  const requestId = String(src.requestId || src.request_id || "").trim().slice(0, 64);
+  const statusNum = Number(src.status);
+  const status = Number.isFinite(statusNum) && statusNum > 0 ? Math.trunc(statusNum) : 0;
+  const retryPrompt = String(src.retryPrompt || src.retry_prompt || "").trim().slice(0, 4000);
+  const retryModeRaw = String(src.retryMode || src.retry_mode || "build");
+  const retryMode = ["build", "plan", "ask"].includes(retryModeRaw) ? retryModeRaw : "build";
+  const retryApprove = Boolean(src.retryApprovePlan !== undefined ? src.retryApprovePlan : src.retry_approve_plan);
+  return { content, code, requestId, status, retryPrompt, retryMode, retryApprove };
+}
+
+// Persist a failed generation turn so the error card survives page reloads.
+// Both the server (on stream failure) and the client (on network/gateway
+// failure) may report the same failure, so identical errors within 2 minutes
+// are deduplicated and return the already stored message.
+export async function appendErrorMessage(env, userId, pid, input) {
+  const { meta } = await loadRow(env, userId, pid);
+  const payload = sanitizeErrorMessageInput(input);
+  const messages = Array.isArray(meta.messages) ? meta.messages : [];
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const prev = messages[i];
+    if (!prev || typeof prev !== "object" || !prev.error) continue;
+    const prevTs = Date.parse(prev.ts || "");
+    const age = Number.isFinite(prevTs) ? Date.now() - prevTs : Infinity;
+    if (prev.code === payload.code && String(prev.content || "") === payload.content && age >= 0 && age < 120000) {
+      return { message: prev, deduped: true };
+    }
+  }
+  const msg = {
+    id: uuidHex(12),
+    role: "assistant",
+    error: true,
+    content: payload.content,
+    code: payload.code,
+    ts: nowIso(),
+  };
+  if (payload.requestId) msg.requestId = payload.requestId;
+  if (payload.status) msg.status = payload.status;
+  if (payload.retryPrompt) {
+    msg.retryPrompt = payload.retryPrompt;
+    msg.retryMeta = { mode: payload.retryMode, approve_plan: payload.retryApprove };
+  }
+  messages.push(msg);
+  meta.messages = messages.slice(-MAX_MESSAGES);
+  meta.updated_at = nowIso();
+  await query(env, "UPDATE atoms_projects SET data = ?, updated_at = ? WHERE id = ? AND user_id = ?", [
+    JSON.stringify(meta),
+    meta.updated_at,
+    pid,
+    userId,
+  ]);
+  return { message: msg, deduped: false };
+}
+
+export async function deleteErrorMessage(env, userId, pid, mid) {
+  const { meta } = await loadRow(env, userId, pid);
+  const messages = Array.isArray(meta.messages) ? meta.messages : [];
+  const index = messages.findIndex((item) => item && item.id === mid);
+  if (index < 0) throw new EngineError("消息不存在", "not_found", 404);
+  if (!messages[index].error) throw new EngineError("只能删除生成失败记录", "invalid_operation", 400);
+  messages.splice(index, 1);
+  meta.messages = messages;
+  meta.updated_at = nowIso();
+  await query(env, "UPDATE atoms_projects SET data = ?, updated_at = ? WHERE id = ? AND user_id = ?", [
+    JSON.stringify(meta),
+    meta.updated_at,
+    pid,
+    userId,
+  ]);
+  return { ok: true, id: mid };
+}
+
 export async function renameProject(env, userId, pid, title, base) {
   const { row, meta } = await loadRow(env, userId, pid);
   const clean = String(title || "").trim().slice(0, 60);
