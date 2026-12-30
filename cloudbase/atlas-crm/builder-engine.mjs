@@ -34,7 +34,7 @@ const CODE_LANGUAGES = {
   ".json": "json", ".md": "markdown", ".txt": "text", ".xml": "xml", ".svg": "xml",
 };
 
-const TEMPLATE_BY_SLUG = Object.fromEntries(DATA.templates.map((t) => [t.slug, t]));
+export const TEMPLATE_BY_SLUG = Object.fromEntries(DATA.templates.map((t) => [t.slug, t]));
 
 export function nowIso() {
   return new Date().toISOString().slice(0, 19) + "+00:00";
@@ -158,7 +158,7 @@ export function genericSchema(appName = "App", label = "业务记录") {
   }, appName);
 }
 
-function sleep(ms) {
+export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -172,12 +172,12 @@ function escapeAttr(value) {
   return escapeHtml(value);
 }
 
-function clip(value, limit, fallback = "") {
+export function clip(value, limit, fallback = "") {
   const text = String(value == null ? fallback : value);
   return text.slice(0, limit);
 }
 
-function cleanText(value, fallback = "") {
+export function cleanText(value, fallback = "") {
   return String(value == null || value === "" ? fallback : value);
 }
 
@@ -483,7 +483,7 @@ export function publicTemplates(base = "") {
 // ---------------------------------------------------------------------------
 // Team plan (deterministic demo planning, same as app/team.py)
 // ---------------------------------------------------------------------------
-function storiesFor(profile, cloudEnabled = false) {
+export function storiesFor(profile, cloudEnabled = false) {
   const features = profile.features || ["核心功能"];
   const stories = [
     {
@@ -634,7 +634,8 @@ export function buildGrowthPlan(artifacts, { title, brand }) {
   };
 }
 
-function replaceTextDeep(value, oldText, newText) {
+export function replaceTextDeep(value, oldText, newText) {
+  if (!oldText || oldText === newText) return value;
   if (typeof value === "string") return value.split(oldText).join(newText);
   if (Array.isArray(value)) return value.map((item) => replaceTextDeep(item, oldText, newText));
   if (value && typeof value === "object") {
@@ -949,7 +950,10 @@ export function applySeoAssets(files, artifacts = {}, { title, brand } = {}) {
   const changed = [];
   const html0 = out["index.html"];
   if (!html0) return [out, changed, { files_added: [], files_modified: [], checks: [], keywords: [] }];
-  const page = parseHtml(html0);
+  // Strip a previous SEO block first so rebuilds stay idempotent and the
+  // injected description is not mistaken for the page's own description.
+  let html = html0.replace(new RegExp("\\n?" + SEO_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\\s\\S]*?" + SEO_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\n?", "g"), "");
+  const page = parseHtml(html);
   let existingDesc = "";
   for (const meta of page.metas) {
     if (String(meta.name || "").toLowerCase() === "description" && meta.content) { existingDesc = meta.content.trim(); break; }
@@ -966,7 +970,6 @@ export function applySeoAssets(files, artifacts = {}, { title, brand } = {}) {
   const isApp = (artifacts.task_brief || {}).app_type && ["Web 应用", "工具", "SaaS", "CRM"].includes((artifacts.task_brief || {}).app_type);
   const schemaType = isApp ? "SoftwareApplication" : "WebSite";
   const siteUrl = "https://atoms.local/";
-  let html = html0.replace(new RegExp(SEO_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\\s\\S]*?" + SEO_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\n?", "g"), "");
   const ld = { "@context": "https://schema.org", "@type": schemaType, name: brand, description: metaDesc, url: siteUrl };
   if (isApp) { ld.applicationCategory = "BusinessApplication"; ld.operatingSystem = "Web"; }
   const ldJson = JSON.stringify(ld).replace(/<\//g, "<\\/");
@@ -1017,7 +1020,7 @@ export function applySeoAssets(files, artifacts = {}, { title, brand } = {}) {
 // ---------------------------------------------------------------------------
 // Build README / demo engine helpers
 // ---------------------------------------------------------------------------
-function buildReadme(title, artifacts, engineMode = "demo", cloud = null) {
+export function buildReadme(title, artifacts, engineMode = "demo", cloud = null) {
   const prd = artifacts.prd || {};
   const arch = artifacts.architecture || {};
   const cloudEnabled = !!(cloud && cloud.enabled);
@@ -1040,7 +1043,8 @@ function buildReadme(title, artifacts, engineMode = "demo", cloud = null) {
       `- 身份验证：${cloud.auth ? "开启（注册 / 登录 / 会话 / 退出 / API Key）" : "关闭"}`,
       ...((cloud.collections || []).map((col) => `- 数据集合：${col.label || col.name}（${col.name}），字段：${(col.fields || []).map((f) => f.name).join("、")}`)),
       "- 预览与发布站点由平台自动注入 window.Atoms SDK 与运行时地址；同一项目的预览与线上共享数据，恢复代码版本不会回滚数据。",
-      "- 导出的 ZIP 脱离平台后不包含运行时，需要自行提供等价后端才能使用登录与数据接口。", "",
+      "- 部署到 Vercel 时会附带 Python 云端函数（api/atoms.py）：需要配置 TURSO_DATABASE_URL 与 TURSO_AUTH_TOKEN 环境变量指向外部 Turso 数据库；也可用项目部署面板把平台托管的数据同步到外部 Turso。",
+      "- 导出的 ZIP 脱离平台后不包含运行时，需要自行提供等价后端（或使用 Vercel 部署包）才能使用登录与数据接口。", "",
     );
   }
   lines.push(
@@ -1049,7 +1053,7 @@ function buildReadme(title, artifacts, engineMode = "demo", cloud = null) {
       ? "在 Atoms Demo 平台的预览或发布地址中运行（平台会自动注入运行时 SDK）；纯页面文件也可直接用浏览器打开查看界面。"
       : "直接用浏览器打开 `index.html` 即可，无需安装依赖或执行构建命令。", "",
     "---", "",
-    engineMode === "demo" ? "由 Atoms Demo 演示引擎生成（离线模板与确定性流水线）。" : "由 Atoms Demo 生成。", "",
+    engineMode === "demo" ? "由 Atoms Demo 演示引擎生成（离线模板与确定性流水线）。" : "由 Atoms Demo 真实 LLM 多智能体流水线生成。", "",
   );
   return lines.join("\n");
 }
@@ -1133,7 +1137,7 @@ export function runDemoRefine(prompt, engine, existingFiles, currentTitle = "") 
   if (!Object.keys(newFiles).length) {
     return {
       name: null, mode: "demo", engine: newEngine, files: {}, delete: [], summary: "未改动文件",
-      reply: "本次没有改动任何文件。内置演示引擎目前支持两类离线修改：\n\n• **更换品牌名**：例如「把品牌名改为『山雾咖啡』」\n• **更换主题色**：例如「主色换成森林绿 / 日落橙 / 莓果粉 / 极光青」\n\n更自由的结构、功能与文案修改，请在真实 LLM 接入后使用（云端三期开放）。",
+      reply: "本次没有改动任何文件。内置演示引擎目前支持两类离线修改：\n\n• **更换品牌名**：例如「把品牌名改为『山雾咖啡』」\n• **更换主题色**：例如「主色换成森林绿 / 日落橙 / 莓果粉 / 极光青」\n\n更自由的结构、功能与文案修改，请在「LLM 配置」中接入真实模型后再试。",
     };
   }
   let newTitle = null;
@@ -1150,7 +1154,22 @@ export function runDemoRefine(prompt, engine, existingFiles, currentTitle = "") 
 // ---------------------------------------------------------------------------
 // Demo multi-agent pipeline
 // ---------------------------------------------------------------------------
-export function promptCharLimit() {
+// Dynamic when an LLM settings object is passed (same formula as
+// app/generator.py prompt_char_limit); the fixed 40000 keeps the demo path and
+// older tests unchanged.
+export function promptCharLimit(settings = null) {
+  if (settings && typeof settings === "object") {
+    const raw = settings.max_input_tokens === undefined ? 128000 : settings.max_input_tokens;
+    let tokens;
+    if (typeof raw === "number") tokens = Number.isFinite(raw) ? Math.trunc(raw) : NaN;
+    else if (typeof raw === "string" && raw.trim() !== "") {
+      const num = Number(raw);
+      tokens = Number.isFinite(num) ? Math.trunc(num) : NaN;
+    } else tokens = NaN;
+    if (!Number.isFinite(tokens)) tokens = 128000;
+    tokens = Math.max(4096, Math.min(1000000, tokens));
+    return Math.max(8000, Math.min(160000, Math.trunc(tokens * 0.5)));
+  }
   return 40000;
 }
 
@@ -1164,14 +1183,14 @@ export function promptLimitError(limit) {
   return `需求描述太长了，请精简到 ${limit.toLocaleString("en-US")} 字以内`;
 }
 
-function isApprovalPrompt(prompt) {
+export function isApprovalPrompt(prompt) {
   const clean = String(prompt || "").replace(/[\s。.!！,，]/g, "");
   if (clean.startsWith("批准")) return true;
   return ["批准计划并开始构建", "批准并开始构建", "开始构建", "开始构建吧", "批准", "同意", "同意并开始构建"]
     .map((p) => p.replace(/[\s。.!！,，]/g, "")).includes(clean);
 }
 
-function demoAskAnswer(prompt, files, artifacts, cloud = null) {
+export function demoAskAnswer(prompt, files, artifacts, cloud = null) {
   const q = String(prompt || "").toLowerCase();
   const arts = artifacts || {};
   if (!Object.keys(arts).length && !Object.keys(files || {}).length) {
@@ -1220,7 +1239,7 @@ function demoAskAnswer(prompt, files, artifacts, cloud = null) {
   return parts.join("\n\n");
 }
 
-function agentEvent(emit, stepId, agent, status, title, summary = "", tools = null) {
+export function agentEvent(emit, stepId, agent, status, title, summary = "", tools = null) {
   const meta = AGENTS[agent] || { role: "AI 团队成员" };
   const payload = { step_id: stepId, agent, role: meta.role, status, title };
   if (summary) payload.summary = summary;
@@ -1228,7 +1247,7 @@ function agentEvent(emit, stepId, agent, status, title, summary = "", tools = nu
   if (emit) emit("agent", payload);
 }
 
-function teamResult({ name, reply, summary, files, delete: del, artifacts, cloud, workflow, engine, mode, cancelled, agents, verification, stage, planReady, noVersion, warnings, runId, startTime }) {
+export function teamResult({ name, reply, summary, files, delete: del, artifacts, cloud, workflow, engine, mode, cancelled, agents, verification, stage, planReady, noVersion, warnings, runId, startTime }) {
   const extra = {
     agents: agents || [], stage, plan_ready: !!planReady, no_version: !!noVersion,
     version_label: noVersion ? null : (summary || "更新项目"), engine_mode: mode,
@@ -1244,7 +1263,7 @@ function teamResult({ name, reply, summary, files, delete: del, artifacts, cloud
   };
 }
 
-function cancelledResult({ state, prevArtifacts, prevWorkflow, prevCloud, existingEngine, engineMode, runId, startTime, agents, prompt, message = "" }) {
+export function cancelledResult({ state, prevArtifacts, prevWorkflow, prevCloud, existingEngine, engineMode, runId, startTime, agents, prompt, message = "" }) {
   const artifacts = state && state.artifacts && Object.keys(state.artifacts).length ? JSON.parse(JSON.stringify(state.artifacts)) : JSON.parse(JSON.stringify(prevArtifacts || {}));
   const planDone = !!(state && state.planDone && artifacts.prd && artifacts.architecture && state.phase !== "ask");
   let workflow;
@@ -1563,7 +1582,7 @@ export async function runDemoPipeline({
   }
 }
 
-function fillFileStructureArtifacts(artifacts, files) {
+export function fillFileStructureArtifacts(artifacts, files) {
   const arch = artifacts.architecture;
   if (!arch || !arch.file_structure) return;
   const structure = {};

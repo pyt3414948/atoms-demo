@@ -81,7 +81,7 @@ export function renderTeamView(container, { artifacts, workflow, cloud }) {
   const lastRun = arts.last_run || {};
   const qa = arts.qa || null;
   const agents = Array.isArray(lastRun.agents) ? lastRun.agents : [];
-  const engineLabel = lastRun.engine === "llm" ? "真实 LLM 多智能体流水线" : "演示引擎 · 本地多智能体流水线";
+  const engineLabel = lastRun.engine === "llm" ? "真实 LLM 多智能体流水线" : "演示引擎 · 多智能体流水线";
   const head = `
     <div class="team-head">
       <div>

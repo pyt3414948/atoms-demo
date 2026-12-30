@@ -413,6 +413,7 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
         const state = deployState || {};
         const v = state.vercel || {};
         const t = state.turso || {};
+        const cloudDeploy = /平台托管/.test(String(state.note || ""));
         const connected = !!v.connected;
         const tursoConfigured = !!t.configured;
         const tursoMode = t.mode === "turso";
@@ -454,7 +455,7 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
             ${connected ? `<div class="deploy-name-row"><input class="field-input deploy-name-input" id="deployProjectName" type="text" spellcheck="false" autocomplete="off" placeholder="${escapeHtml(v.project || "Vercel 项目名（可选）")}" value="${escapeHtml(projectNameDraft)}"><small>同名项目会复用；留空使用项目标题生成</small></div>` : ""}
             ${lastDeploy}
             ${historyHtml}
-            <p class="deploy-card-note">部署的是「已发布快照」：静态文件 + <code>vercel.json</code> + 云函数 <code>api/atoms.py</code>（使用 Turso）。未连接 Token 时只生成本地部署包，不会声称已上线。</p>
+            <p class="deploy-card-note">${cloudDeploy ? `部署的是「已发布快照」（未发布时使用当前版本）：静态文件 + <code>vercel.json</code> + 云函数 <code>api/atoms.py</code>（使用 Turso）。云端在内存生成部署包（不落盘），未连接 Token 时不会调用 Vercel API。` : `部署的是「已发布快照」：静态文件 + <code>vercel.json</code> + 云函数 <code>api/atoms.py</code>（使用 Turso）。未连接 Token 时只生成本地部署包，不会声称已上线。`}</p>
             ${noticeHtml("vercel")}
             <div class="deploy-actions">
               ${connected ? deployButton("vercel-deploy", "部署到 Vercel", "triangle", "btn-primary", "vercel-deploy") : deployButton("vercel-bundle", "生成部署包", "download", "btn-outline", "vercel-bundle")}
@@ -468,21 +469,21 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
               <span class="deploy-card-icon is-turso">${icon("database")}</span>
               <div class="deploy-card-title">
                 <strong>Turso 数据库</strong>
-                <small>${tursoConfigured ? `<code>${escapeHtml(String(t.url || "").replace(/^https?:\/\//, ""))}</code>` : "尚未配置 Turso；本地预览继续使用 data/projects/<id>/cloud.sqlite3"}</small>
+                <small>${tursoConfigured ? `<code>${escapeHtml(String(t.url || "").replace(/^https?:\/\//, ""))}</code>` : (cloudDeploy ? "尚未配置 Turso；云端预览使用平台托管数据库（atoms_cloud_*）" : "尚未配置 Turso；本地预览继续使用 data/projects/<id>/cloud.sqlite3")}</small>
               </div>
               <span class="deploy-tag ${tursoConfigured ? (tursoMode ? "is-live" : "is-local") : ""}">${tursoConfigured ? (tursoMode ? "远程模式" : "本地模式") : "未配置"}</span>
             </div>
             ${tursoConfigured ? `<div class="deploy-meta">
               <span>${icon("clock")}${t.last_sync ? `上次同步 ${escapeHtml(formatDate(t.last_sync))}` : "还没有同步记录"}</span>
-              <span>${icon("database")}<span>${tursoMode ? "预览与发布运行时直接读写 Turso" : "本地预览用 SQLite；Vercel 部署用 Turso"}</span></span>
+              <span>${icon("database")}<span>${cloudDeploy ? (tursoMode ? "已记录为 Turso 模式：外部 Turso 用于同步与 Vercel 部署，云端预览仍读写平台托管数据库" : "外部 Turso 用于同步与 Vercel 部署；云端预览读写平台托管数据库") : (tursoMode ? "预览与发布运行时直接读写 Turso" : "本地预览用 SQLite；Vercel 部署用 Turso")}</span></span>
             </div>` : ""}
             ${tableChips(t.tables)}
-            <p class="deploy-card-note">同步使用 <code>INSERT OR REPLACE</code> 按主键覆盖写入，不会删除远端多出的记录。切换到「远程模式」后本机预览的认证/集合/事件/支付数据会直接读写 Turso。</p>
+            <p class="deploy-card-note">${cloudDeploy ? `同步使用 <code>INSERT OR REPLACE</code> 按主键覆盖写入，不会删除远端多出的记录。外部 Turso 是同步备份与 Vercel 部署目标；云端预览与发布站点由平台托管数据库（atoms_cloud_* 表）提供读写。` : `同步使用 <code>INSERT OR REPLACE</code> 按主键覆盖写入，不会删除远端多出的记录。切换到「远程模式」后本机预览的认证/集合/事件/支付数据会直接读写 Turso。`}</p>
             ${noticeHtml("turso")}
             <div class="deploy-actions">
               ${deployButton("turso-config", tursoConfigured ? "配置数据库" : "连接 Turso", "settings", tursoConfigured ? "btn-ghost" : "btn-outline", "turso-config")}
-              ${tursoConfigured ? deployButton("turso-sync", "同步本地数据到 Turso", "arrowUp", "btn-outline", "turso-sync") : ""}
-              ${tursoConfigured ? deployButton("turso-mode", tursoMode ? "切回本地 SQLite" : "切换到 Turso 模式", "refresh", tursoMode ? "btn-ghost" : "btn-primary", "turso-mode") : ""}
+              ${tursoConfigured ? deployButton("turso-sync", cloudDeploy ? "同步平台数据到 Turso" : "同步本地数据到 Turso", "arrowUp", "btn-outline", "turso-sync") : ""}
+              ${tursoConfigured ? deployButton("turso-mode", cloudDeploy ? (tursoMode ? "切回本地模式" : "标记为 Turso 模式") : (tursoMode ? "切回本地 SQLite" : "切换到 Turso 模式"), "refresh", tursoMode ? "btn-ghost" : "btn-primary", "turso-mode") : ""}
             </div>
           </div>
         `;
@@ -517,13 +518,15 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
             project: current,
             status: deployState ? deployState.turso : null,
             onSaved() {
-              deployNotice.turso = { text: "Turso 数据库已连接，建议先点击「同步本地数据到 Turso」。", type: "success" };
+              const cloudNow = deployState && /平台托管/.test(String(deployState.note || ""));
+              deployNotice.turso = { text: cloudNow ? "Turso 数据库已连接，建议先点击「同步平台数据到 Turso」。" : "Turso 数据库已连接，建议先点击「同步本地数据到 Turso」。", type: "success" };
               loadDeploy();
             }
           });
           return;
         }
         if (!deployState) return;
+        const cloudDeploy = /平台托管/.test(String(deployState.note || ""));
         const section = action.startsWith("vercel") ? "vercel" : "turso";
         if (action === "vercel-deploy") {
           const ok = await confirmAction({
@@ -537,7 +540,9 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
         if (action === "turso-mode" && deployState.turso && deployState.turso.mode !== "turso") {
           const ok = await confirmAction({
             title: "切换到 Turso 模式？",
-            message: "切换后本项目的预览与本地运行时将直接读写 Turso，本地 SQLite 数据不会自动迁移；如果还没同步，建议先取消并点击「同步本地数据到 Turso」。",
+            message: cloudDeploy
+              ? "云端版只会把项目记录为 Turso 模式：外部 Turso 是同步与 Vercel 部署目标，云端预览仍读写平台托管数据库。如果还没同步，建议先取消并点击「同步平台数据到 Turso」。"
+              : "切换后本项目的预览与本地运行时将直接读写 Turso，本地 SQLite 数据不会自动迁移；如果还没同步，建议先取消并点击「同步本地数据到 Turso」。",
             confirmText: "仍要切换",
             cancelText: "取消"
           });
@@ -559,7 +564,12 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
             toast(res.mode === "dry_run" ? "部署包已生成" : "已提交 Vercel 部署", "success");
           } else if (action === "vercel-bundle") {
             const res = await api.deployVercel(current.id, { dry_run: true });
-            deployNotice.vercel = { text: `已生成部署包：${res.bundle_dir || ""}${res.files ? `（${res.files} 个文件）` : ""}。可手动执行 vercel deploy --prod。`, type: "success" };
+            deployNotice.vercel = {
+              text: res.bundle_dir
+                ? `已生成部署包：${res.bundle_dir}${res.files ? `（${res.files} 个文件）` : ""}。可手动执行 vercel deploy --prod。`
+                : `${res.note || "已生成部署包（云端不落盘）"}${res.files ? `（${res.files} 个文件）` : ""}`,
+              type: "success"
+            };
             toast("部署包已生成", "success");
           } else if (action === "vercel-refresh") {
             const res = await api.refreshVercel(current.id);
@@ -569,13 +579,13 @@ export function openPublishModal({ project, onUpdated, onRequestFix, getSettings
             const res = await api.syncTurso(current.id);
             const sync = res.sync || {};
             const pushed = Object.values(sync.pushed || {}).reduce((sum, n) => sum + Number(n || 0), 0);
-            deployNotice.turso = { text: `已同步 ${pushed} 条本地记录到 Turso${sync.url ? `（${sync.url}）` : ""}。${sync.note || ""}`, type: "success" };
-            toast("本地数据已同步到 Turso", "success");
+            deployNotice.turso = { text: `已同步 ${pushed} 条${cloudDeploy ? "平台托管" : "本地"}记录到 Turso${sync.url ? `（${sync.url}）` : ""}。${sync.note || ""}`, type: "success" };
+            toast(cloudDeploy ? "平台数据已同步到 Turso" : "本地数据已同步到 Turso", "success");
           } else if (action === "turso-mode") {
             const target = deployState.turso && deployState.turso.mode === "turso" ? "local" : "turso";
             const res = await api.setTursoMode(current.id, target);
             deployNotice.turso = { text: res.note || `数据库模式已切换为 ${target}。`, type: "success" };
-            toast(target === "turso" ? "已切换到 Turso 模式" : "已切回本地 SQLite", "success");
+            toast(target === "turso" ? (cloudDeploy ? "已记录为 Turso 模式" : "已切换到 Turso 模式") : (cloudDeploy ? "已切回本地模式" : "已切回本地 SQLite"), "success");
           }
         } catch (error) {
           deployNotice[section] = { text: error && error.message ? error.message : "操作失败", type: "error" };

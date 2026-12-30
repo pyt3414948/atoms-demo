@@ -171,7 +171,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(
     `[atlas-crm] listening on http://${HOST}:${PORT} ` +
-      `(runtime=cloudbase, node=${process.version}, database=${env.TURSO_DATABASE_URL ? "turso" : "unconfigured"}, builder=/builder, phase=2)`,
+      `(runtime=cloudbase, node=${process.version}, database=${env.TURSO_DATABASE_URL ? "turso" : "unconfigured"}, builder=/builder, phase=3)`,
   );
 });
 

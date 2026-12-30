@@ -192,6 +192,14 @@ CREATE TABLE IF NOT EXISTS atoms_cloud_subscriptions (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (project_id, id)
 );
+CREATE TABLE IF NOT EXISTS atoms_project_integrations (
+  project_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  turso_url TEXT NOT NULL,
+  turso_token TEXT NOT NULL,
+  turso_mode TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;
 
 // ---------------------------------------------------------------------------
@@ -529,8 +537,12 @@ export async function logoutToken(env, token) {
 }
 
 // ---------------------------------------------------------------------------
-// Settings (per user, demo-engine only in phase 2)
+// Settings (per user; mirrors app/settings_store.py)
 // ---------------------------------------------------------------------------
+const MIN_MAX_INPUT_TOKENS = 4096;
+const MAX_MAX_INPUT_TOKENS = 1_000_000;
+const VERCEL_API_DEFAULT = "https://api.vercel.com";
+
 function clampInt(value, fallback, min, max) {
   const num = Number(value);
   if (!Number.isFinite(num)) return fallback;
@@ -555,24 +567,36 @@ function validateUrl(value) {
   return url;
 }
 
+// Python float()/int() reject "", " " and non-numeric strings; JS Number() would
+// silently turn them into 0, so parse strictly before clamping.
+function strictNumber(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : NaN;
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text) return NaN;
+    const num = Number(text);
+    return Number.isFinite(num) ? num : NaN;
+  }
+  return NaN;
+}
+
 function normalizeRawSettings(input) {
   const data = { ...DEFAULT_SETTINGS, ...(input && typeof input === "object" ? input : {}) };
   if (!Object.prototype.hasOwnProperty.call(PROVIDERS, data.provider)) data.provider = "custom";
-  // Phase 2 is still demo-engine only: never keep a stored llm mode that cannot run.
-  data.mode = "demo";
-  const temp = Number(data.temperature);
-  data.temperature = Number.isFinite(temp) ? Math.max(0, Math.min(2, Math.round(temp * 100) / 100)) : 0.6;
+  if (!["demo", "llm"].includes(data.mode)) data.mode = "demo";
+  const temp = strictNumber(data.temperature);
+  data.temperature = Number.isFinite(temp) ? Math.max(0, Math.min(2, temp)) : 0.6;
   data.max_tokens = clampInt(data.max_tokens, 8192, 512, 64000);
-  data.max_input_tokens = clampInt(data.max_input_tokens, 128000, 4096, 1000000);
+  data.max_input_tokens = clampInt(data.max_input_tokens, 128000, MIN_MAX_INPUT_TOKENS, MAX_MAX_INPUT_TOKENS);
   data.base_url = cleanBaseUrl(data.base_url);
   data.model = String(data.model || "").trim();
   data.api_key = String(data.api_key || "").trim();
-  data.vercel_token = "";
-  data.vercel_team = "";
+  data.vercel_token = String(data.vercel_token || "").trim();
+  data.vercel_team = String(data.vercel_team || "").trim();
   try {
-    data.vercel_api_base = validateUrl(data.vercel_api_base || "https://api.vercel.com");
+    data.vercel_api_base = validateUrl(String(data.vercel_api_base || VERCEL_API_DEFAULT));
   } catch (_error) {
-    data.vercel_api_base = "https://api.vercel.com";
+    data.vercel_api_base = VERCEL_API_DEFAULT;
   }
   return data;
 }
@@ -588,10 +612,10 @@ export function publicSettings(raw) {
   data.has_vercel_token = Boolean(vercelToken);
   data.vercel_token_hint = keyHint(vercelToken);
   data.vercel = {
-    connected: false,
+    connected: Boolean(vercelToken),
     team: data.vercel_team || "",
     token_hint: keyHint(vercelToken),
-    api_base: data.vercel_api_base || "https://api.vercel.com",
+    api_base: data.vercel_api_base || VERCEL_API_DEFAULT,
   };
   data.providers = Object.entries(PROVIDERS).map(([id, p]) => ({
     id,
@@ -603,18 +627,18 @@ export function publicSettings(raw) {
     mark: p.mark || "",
   }));
   data.cloud_phase = {
-    phase: 2,
-    engine: "demo",
-    llm_enabled: false,
-    deploy_enabled: false,
+    phase: 3,
+    engine: "llm+demo",
+    llm_enabled: true,
+    deploy_enabled: true,
     project_cloud_enabled: true,
     project_cloud_runtime: "turso",
-    note: "云端二期已接入项目级 Atoms Cloud 多项目运行时（真实注册 / 登录、数据集合 CRUD、对象存储、API Key 与模拟支付，数据保存在 Turso 的 atoms_cloud_* 表中并按项目隔离）；真实 LLM、Vercel 集成与外部 Turso 同步将在三期开放。",
+    note: "云端三期已支持真实 LLM 配置与流式生成、Vercel 部署与项目级外部 Turso 同步；项目级 Atoms Cloud 运行时由平台 Turso 托管（atoms_cloud_* 表，按项目隔离），外部 Turso 是同步备份与 Vercel 部署目标。LLM / Vercel / Turso Token 只保存在服务端，不会返回给浏览器。",
   };
   return data;
 }
 
-async function loadRawSettings(env, userId) {
+export async function loadRawSettings(env, userId) {
   const res = await query(env, "SELECT data FROM atoms_settings WHERE user_id = ?", [userId]);
   const row = res.rows[0];
   if (!row) return normalizeRawSettings(null);
@@ -635,64 +659,55 @@ export async function saveSettings(env, userId, payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new EngineError("配置格式不正确");
   const current = await loadRawSettings(env, userId);
   const mode = payload.mode === undefined ? current.mode : payload.mode;
-  if (mode === "llm") {
-    throw new EngineError(
-      "云端二期仅支持内置演示引擎，暂不支持切换到真实 LLM；真实 LLM 配置与调用将在三期开放。",
-      "llm_unavailable",
-      422,
-    );
-  }
-  if (mode !== "demo") throw new EngineError("未知的运行模式");
+  if (!["demo", "llm"].includes(mode)) throw new EngineError("未知的运行模式");
   const provider = payload.provider === undefined ? current.provider : payload.provider;
   if (!Object.prototype.hasOwnProperty.call(PROVIDERS, provider)) throw new EngineError("未知的模型服务商");
   const preset = PROVIDERS[provider];
 
-  if (payload.vercel_token !== undefined && String(payload.vercel_token || "").trim()) {
-    throw new EngineError("云端二期暂未接入 Vercel 部署集成（将在三期开放），无需填写 Vercel Token。", "not_implemented", 501);
+  let baseUrl = cleanBaseUrl(String(payload.base_url === undefined ? current.base_url : payload.base_url ?? ""));
+  if (!baseUrl && mode === "llm") baseUrl = preset.base_url || "";
+  const model = String(payload.model === undefined ? current.model : payload.model ?? "").trim();
+  if (mode === "llm") {
+    baseUrl = validateUrl(baseUrl);
+    if (!model) throw new EngineError("请填写模型名称，例如 deepseek-chat");
+  } else if (baseUrl) {
+    baseUrl = validateUrl(baseUrl);
   }
-  if (payload.vercel_team !== undefined && String(payload.vercel_team || "").trim()) {
-    throw new EngineError("云端二期暂未接入 Vercel 部署集成（将在三期开放）。", "not_implemented", 501);
-  }
-
-  let baseUrl = cleanBaseUrl(payload.base_url === undefined ? current.base_url : payload.base_url);
-  if (!baseUrl) baseUrl = preset.base_url || "";
-  if (baseUrl) baseUrl = validateUrl(baseUrl);
-  const model = String(payload.model === undefined ? current.model : payload.model || "").trim();
 
   let apiKey;
   if (payload.clear_key) apiKey = "";
-  else if (payload.api_key !== undefined && payload.api_key !== null && String(payload.api_key) !== "") apiKey = String(payload.api_key).trim();
-  else apiKey = current.api_key || "";
+  else if (Object.prototype.hasOwnProperty.call(payload, "api_key") && payload.api_key !== null && payload.api_key !== undefined && String(payload.api_key) !== "") {
+    apiKey = String(payload.api_key).trim();
+  } else apiKey = current.api_key || "";
 
-  let temperature;
-  try {
-    temperature = payload.temperature === undefined ? current.temperature : Number(payload.temperature);
-  } catch (_error) {
-    temperature = NaN;
+  if (mode === "llm" && preset.requires_key && !apiKey) {
+    throw new EngineError(`${preset.label} 需要 API Key，请填写后再保存`);
   }
-  if (!Number.isFinite(temperature)) throw new EngineError("Temperature 必须是数字");
-  temperature = Math.max(0, Math.min(2, temperature));
 
-  let maxTokens;
-  try {
-    maxTokens = payload.max_tokens === undefined ? current.max_tokens : Number(payload.max_tokens);
-  } catch (_error) {
-    maxTokens = NaN;
-  }
-  if (!Number.isFinite(maxTokens)) throw new EngineError("最大输出 Tokens 必须是整数");
-  maxTokens = clampInt(maxTokens, current.max_tokens, 512, 64000);
+  let vercelToken;
+  if (payload.clear_vercel_token) vercelToken = "";
+  else if (Object.prototype.hasOwnProperty.call(payload, "vercel_token") && payload.vercel_token !== null && payload.vercel_token !== undefined && String(payload.vercel_token) !== "") {
+    vercelToken = String(payload.vercel_token).trim();
+  } else vercelToken = current.vercel_token || "";
+  const vercelTeam = String(payload.vercel_team === undefined ? current.vercel_team || "" : payload.vercel_team ?? "").trim();
+  let vercelApiBase = cleanBaseUrl(String(payload.vercel_api_base === undefined ? current.vercel_api_base || VERCEL_API_DEFAULT : payload.vercel_api_base ?? ""));
+  if (!vercelApiBase) vercelApiBase = VERCEL_API_DEFAULT;
+  vercelApiBase = validateUrl(vercelApiBase);
 
-  let maxInputTokens;
-  try {
-    maxInputTokens = payload.max_input_tokens === undefined ? current.max_input_tokens : Number(payload.max_input_tokens);
-  } catch (_error) {
-    maxInputTokens = NaN;
-  }
-  if (!Number.isFinite(maxInputTokens)) throw new EngineError("最大输入 Tokens 必须是整数");
-  maxInputTokens = clampInt(maxInputTokens, current.max_input_tokens, 4096, 1000000);
+  const temperatureRaw = parseFloatStrict(payload.temperature === undefined ? current.temperature : payload.temperature);
+  if (!Number.isFinite(temperatureRaw)) throw new EngineError("Temperature 必须是数字");
+  const temperature = Math.max(0, Math.min(2, temperatureRaw));
+
+  const maxTokensRaw = intStrict(payload.max_tokens === undefined ? current.max_tokens : payload.max_tokens);
+  if (!Number.isFinite(maxTokensRaw)) throw new EngineError("最大输出 Tokens 必须是整数");
+  const maxTokens = Math.max(512, Math.min(64000, maxTokensRaw));
+
+  const maxInputRaw = intStrict(payload.max_input_tokens === undefined ? current.max_input_tokens ?? 128000 : payload.max_input_tokens);
+  if (!Number.isFinite(maxInputRaw)) throw new EngineError("最大输入 Tokens 必须是整数");
+  const maxInputTokens = Math.max(MIN_MAX_INPUT_TOKENS, Math.min(MAX_MAX_INPUT_TOKENS, maxInputRaw));
 
   const next = normalizeRawSettings({
-    mode: "demo",
+    mode,
     provider,
     base_url: baseUrl,
     api_key: apiKey,
@@ -700,9 +715,9 @@ export async function saveSettings(env, userId, payload) {
     temperature: Math.round(temperature * 100) / 100,
     max_tokens: maxTokens,
     max_input_tokens: maxInputTokens,
-    vercel_token: "",
-    vercel_team: "",
-    vercel_api_base: "https://api.vercel.com",
+    vercel_token: vercelToken,
+    vercel_team: vercelTeam,
+    vercel_api_base: vercelApiBase,
   });
   await query(
     env,
@@ -710,6 +725,64 @@ export async function saveSettings(env, userId, payload) {
     [userId, JSON.stringify(next), nowIso()],
   );
   return publicSettings(next);
+}
+
+function parseFloatStrict(value) {
+  const num = strictNumber(value);
+  return num;
+}
+
+function intStrict(value) {
+  const num = strictNumber(value);
+  if (!Number.isFinite(num)) return NaN;
+  return Math.trunc(num);
+}
+
+// Resolve full runtime settings for real calls. With a draft (settings modal
+// "test connection"), a saved key is reused only when the endpoint matches so a
+// key is never silently sent to a new host.
+export async function resolveRuntimeSettings(env, userId, draft) {
+  const saved = await loadRawSettings(env, userId);
+  if (!draft || typeof draft !== "object" || Array.isArray(draft) || !Object.keys(draft).length) return saved;
+  const provider = draft.provider === undefined ? saved.provider : draft.provider;
+  if (!Object.prototype.hasOwnProperty.call(PROVIDERS, provider)) throw new EngineError("未知的模型服务商");
+  const preset = PROVIDERS[provider];
+  let baseUrl = cleanBaseUrl(String(draft.base_url === undefined ? saved.base_url : draft.base_url ?? "")) || preset.base_url || "";
+  baseUrl = validateUrl(baseUrl);
+  const model = String(draft.model === undefined ? saved.model : draft.model ?? "").trim();
+  if (!model) throw new EngineError("请填写模型名称");
+  const draftKey = String(draft.api_key || "").trim();
+  let apiKey;
+  if (draftKey) apiKey = draftKey;
+  else if (baseUrl === saved.base_url && provider === saved.provider) apiKey = saved.api_key || "";
+  else apiKey = "";
+  if (preset.requires_key && !apiKey) throw new EngineError(`${preset.label} 需要 API Key，请填写后再测试连接`);
+  let temperature = parseFloatStrict(draft.temperature === undefined ? saved.temperature : draft.temperature);
+  if (!Number.isFinite(temperature)) temperature = saved.temperature;
+  temperature = Math.max(0, Math.min(2, temperature));
+  let maxTokens = intStrict(draft.max_tokens === undefined ? saved.max_tokens : draft.max_tokens);
+  if (!Number.isFinite(maxTokens)) maxTokens = saved.max_tokens;
+  maxTokens = Math.max(512, Math.min(64000, maxTokens));
+  let maxInputTokens = intStrict(draft.max_input_tokens === undefined ? (saved.max_input_tokens ?? 128000) : draft.max_input_tokens);
+  if (!Number.isFinite(maxInputTokens)) maxInputTokens = saved.max_input_tokens ?? 128000;
+  maxInputTokens = Math.max(MIN_MAX_INPUT_TOKENS, Math.min(MAX_MAX_INPUT_TOKENS, maxInputTokens));
+  return {
+    mode: "llm",
+    provider,
+    base_url: baseUrl,
+    api_key: apiKey,
+    model,
+    temperature,
+    max_tokens: maxTokens,
+    max_input_tokens: maxInputTokens,
+  };
+}
+
+export function engineLabel(settings) {
+  const data = settings && typeof settings === "object" ? settings : {};
+  if (data.mode === "demo") return "演示引擎";
+  const provider = (PROVIDERS[data.provider] || {}).label || "自定义";
+  return `${provider} · ${data.model || "未设置模型"}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -740,6 +813,7 @@ function baseMeta(pid, title, engine) {
     workflow: { stage: "idle", plan_approved: false, last_mode: null },
     publish: null,
     publish_history: [],
+    deploy: {},
   };
 }
 
@@ -846,7 +920,7 @@ function templateGreeting(meta, slug) {
     `已载入模板 **${meta.name}**：${meta.tagline}。\n\n` +
     "右侧可以直接体验完整功能，切换到「代码」标签可以查看全部源码。\n\n" +
     `${meta.starter}\n\n` +
-    "当前使用内置演示引擎：可离线修改品牌名与主题色；真实 LLM 生成将在三期接入。";
+    "默认使用内置演示引擎，可离线修改品牌名与主题色；在「LLM 配置」中开启真实 LLM 并填写接口后即可用模型继续迭代。";
   if (slug === "atlas-crm") {
     text +=
       "\n\n这个模板已接入项目级 **Atoms Cloud** 运行时：预览与发布站点会自动注入 `window.Atoms` SDK，可真实注册 / 登录并把客户数据写入平台 Turso 数据库的 atoms_cloud_* 表中（按项目隔离，同一项目的预览与线上共享数据）；第一位注册用户是该项目的团队管理员（owner）。";
@@ -1117,6 +1191,7 @@ export async function deleteProject(env, userId, pid) {
     ["DELETE FROM atoms_versions WHERE project_id = ?", [pid]],
     ["DELETE FROM atoms_publish_versions WHERE project_id = ?", [pid]],
     ["DELETE FROM atoms_publishes WHERE project_id = ?", [pid]],
+    ["DELETE FROM atoms_project_integrations WHERE project_id = ?", [pid]],
     ...CLOUD_DATA_TABLES.map((table) => [`DELETE FROM ${table} WHERE project_id = ?`, [pid]]),
     ["DELETE FROM atoms_projects WHERE id = ? AND user_id = ?", [pid, userId]],
   ];
@@ -1501,6 +1576,7 @@ export async function importProject(env, userId, payload, base) {
     workflow,
     publish: null,
     publish_history: [],
+    deploy: {},
   };
 
   // Optional live snapshot (only present when the caller explicitly opts in).
@@ -1591,6 +1667,81 @@ export async function importProject(env, userId, payload, base) {
     },
     warnings,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Deploy state + per-project Turso config (mirrors app/project_store.py)
+// ---------------------------------------------------------------------------
+const PROJECT_TURSO_MODES = ["local", "turso"];
+
+export function normalizeProjectTursoUrl(raw) {
+  let url = String(raw || "").trim();
+  if (!url) {
+    throw new EngineError("请先填写 Turso 数据库 URL，例如 libsql://my-app-org.turso.io", "turso_url_required", 400);
+  }
+  if (url.startsWith("libsql://")) url = "https://" + url.slice("libsql://".length);
+  else if (url.startsWith("turso://")) url = "https://" + url.slice("turso://".length);
+  if (!url.startsWith("http://") && !url.startsWith("https://")) {
+    throw new EngineError("Turso URL 需要以 libsql:// 或 https:// 开头", "turso_url_invalid", 400);
+  }
+  return url.replace(/\/+$/, "");
+}
+
+// The per-project Turso token lives in its own table and is never included in
+// project meta / API responses.
+export async function getProjectTursoConfig(env, pid) {
+  const res = await query(env, "SELECT turso_url, turso_token, turso_mode FROM atoms_project_integrations WHERE project_id = ?", [pid]);
+  const row = res.rows[0];
+  if (!row || !row.turso_url || !row.turso_token) return {};
+  return { url: String(row.turso_url), token: String(row.turso_token), mode: row.turso_mode || "local" };
+}
+
+export async function saveProjectTursoConfig(env, pid, userId, url, token, mode = "local") {
+  const current = await getProjectTursoConfig(env, pid);
+  const cleanUrl = normalizeProjectTursoUrl(url);
+  const cleanMode = PROJECT_TURSO_MODES.includes(mode) ? mode : "local";
+  const savedToken = String(token || "").trim() || current.token || "";
+  if (!savedToken) throw new EngineError("请填写 Turso 数据库 Token", "turso_token_required", 400);
+  await query(
+    env,
+    "INSERT INTO atoms_project_integrations(project_id, user_id, turso_url, turso_token, turso_mode, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET turso_url = excluded.turso_url, turso_token = excluded.turso_token, turso_mode = excluded.turso_mode, updated_at = excluded.updated_at",
+    [pid, userId, cleanUrl, savedToken, cleanMode, nowIso()],
+  );
+  return { url: cleanUrl, token: savedToken, mode: cleanMode };
+}
+
+export async function setProjectTursoMode(env, pid, mode) {
+  const current = await getProjectTursoConfig(env, pid);
+  if (!current.url || !current.token) throw new EngineError("请先配置 Turso 数据库", "turso_not_configured", 400);
+  if (!PROJECT_TURSO_MODES.includes(mode)) throw new EngineError("数据库模式不正确");
+  await query(env, "UPDATE atoms_project_integrations SET turso_mode = ?, updated_at = ? WHERE project_id = ?", [mode, nowIso(), pid]);
+  return { ...current, mode };
+}
+
+export async function clearProjectTursoConfig(env, pid) {
+  await query(env, "DELETE FROM atoms_project_integrations WHERE project_id = ?", [pid]);
+}
+
+export async function recordDeploy(env, userId, pid, section, data) {
+  if (!["vercel", "turso"].includes(section)) throw new EngineError("未知的部署类型");
+  const { meta } = await loadRow(env, userId, pid);
+  const state = meta.deploy && typeof meta.deploy === "object" && !Array.isArray(meta.deploy) ? meta.deploy : {};
+  state[section] = data && typeof data === "object" ? { ...data } : {};
+  meta.deploy = state;
+  meta.updated_at = nowIso();
+  await query(
+    env,
+    "UPDATE atoms_projects SET data = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+    [JSON.stringify(meta), meta.updated_at, pid, userId],
+  );
+  return state;
+}
+
+export async function publishedFilesForProject(env, pid) {
+  const res = await query(env, "SELECT slug, status, files_gz FROM atoms_publishes WHERE project_id = ?", [pid]);
+  const row = res.rows[0];
+  if (!row) return null;
+  return { slug: row.slug, status: row.status, files: filesFromGz(row.files_gz) };
 }
 
 // Small utility reused by tests / routes.

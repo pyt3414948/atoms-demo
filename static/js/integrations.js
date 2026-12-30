@@ -22,7 +22,7 @@ export function openVercelModal({ settings, onSaved }) {
         <div class="settings-icon">${icon("triangle")}</div>
         <div>
           <h2 id="vercelTitle">连接 Vercel</h2>
-          <p>部署使用 Vercel 官方 REST API，把已发布快照作为生产部署上传；Token 只保存在服务端（本地版为 <code>data/settings.json</code>，云端版按账号存 Turso）。云端二期暂未接入 Vercel 集成，将在三期开放。</p>
+          <p>部署使用 Vercel 官方 REST API，把已发布快照作为生产部署上传；Token 只保存在服务端（本地版为 <code>data/settings.json</code>，云端版按账号保存在 Turso），不会返回给浏览器。云端版在内存中生成部署包（不落盘），可在发布面板用「生成部署包」只校验打包而不调用 Vercel API。</p>
         </div>
       </div>
       <button class="icon-btn settings-close" type="button" data-close aria-label="关闭">${icon("close")}</button>
@@ -52,7 +52,7 @@ export function openVercelModal({ settings, onSaved }) {
       </details>
       <div class="settings-note">
         ${icon("info")}
-        <span>部署前需要先在「发布到线上」里生成线上快照。部署时会自动创建/复用同名 Vercel 项目，并把当前项目的 Turso 配置写入 <code>TURSO_DATABASE_URL</code> / <code>TURSO_AUTH_TOKEN</code> 环境变量。</span>
+        <span>部署前需要先在「发布到线上」里生成线上快照（云端版未发布时使用当前版本）。部署时会自动创建/复用同名 Vercel 项目，并把当前项目的 Turso 配置写入 <code>TURSO_DATABASE_URL</code> / <code>TURSO_AUTH_TOKEN</code> 环境变量；Token 不会写入部署包。</span>
       </div>
     </div>
     <div class="settings-foot">
@@ -166,7 +166,7 @@ export function openTursoModal({ project, status, onSaved }) {
         <div class="settings-icon">${icon("database")}</div>
         <div>
           <h2 id="tursoTitle">连接 Turso 数据库</h2>
-          <p>每个项目使用一个独立的 Turso（libSQL）数据库；连接后会真实调用 Turso HTTP API 校验并同步数据。</p>
+          <p>每个项目使用一个独立的 Turso（libSQL）数据库；连接后会真实调用 Turso HTTP API 校验并同步数据。云端版中外部 Turso 是同步备份与 Vercel 部署目标，云端预览与发布站点由平台托管数据库（atoms_cloud_* 表）提供读写。</p>
         </div>
       </div>
       <button class="icon-btn settings-close" type="button" data-close aria-label="关闭">${icon("close")}</button>
@@ -188,15 +188,15 @@ export function openTursoModal({ project, status, onSaved }) {
           <input class="field-input" id="tursoTokenInput" type="password" spellcheck="false" autocomplete="new-password" placeholder="${info.has_token ? "已保存；仅同一 URL 可留空" : "eyJhbGciOi…"}">
           <button class="input-action" id="toggleTursoToken" type="button" aria-label="显示或隐藏 Token">${icon("eye")}</button>
         </div>
-        <p class="field-help"><span id="tursoTokenHint">${info.has_token ? "已保存 Token（不会返回给浏览器）；更换 Database URL 后需要重新填写" : "Token 只保存在项目本地 integrations.json"}</span></p>
+        <p class="field-help"><span id="tursoTokenHint">${info.has_token ? "已保存 Token（不会返回给浏览器）；更换 Database URL 后需要重新填写" : "Token 只保存在服务端（按项目存储，不会返回给浏览器）"}</span></p>
       </div>
       <label class="deploy-check">
         <input id="tursoModeInput" type="checkbox" ${info.mode === "turso" ? "checked" : ""}>
-        <span><strong>让预览与发布也直接使用 Turso</strong><small>不勾选时本地预览仍用 SQLite，只有部署到 Vercel 的函数和手动同步使用 Turso。</small></span>
+        <span><strong>将项目标记为 Turso 模式</strong><small>本地版会让预览与发布运行时直接读写 Turso；云端版仅记录模式（外部 Turso 是同步与 Vercel 部署目标，云端预览仍读写平台托管数据库）。</small></span>
       </label>
       <div class="settings-note">
         ${icon("info")}
-        <span>保存前会真实调用 <code>SELECT 1</code> 测试连接；同步是 <code>INSERT OR REPLACE</code>，不会删除远端多出的记录。切换为 Turso 模式前建议先同步一次本地数据。</span>
+        <span>保存前会真实调用 <code>SELECT 1</code> 测试连接；同步是 <code>INSERT OR REPLACE</code>，不会删除远端多出的记录。建议先点击「同步数据」把项目数据写入外部 Turso。</span>
       </div>
     </div>
     <div class="settings-foot">

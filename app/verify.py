@@ -459,6 +459,9 @@ def apply_seo_assets(files: dict[str, str], artifacts: dict | None, *, title: st
     if not html:
         return out, changed, {"files_added": [], "files_modified": [], "checks": [], "keywords": []}
 
+    # Remove a previous SEO block first so rebuilds stay idempotent and the
+    # injected description is not mistaken for the page's own description.
+    html = re.sub(r"\n?" + re.escape(SEO_START) + r"[\s\S]*?" + re.escape(SEO_END) + r"\n?", "", html)
     page = _parse_html(html)
     existing_desc = ""
     for meta in page.metas:
@@ -479,9 +482,6 @@ def apply_seo_assets(files: dict[str, str], artifacts: dict | None, *, title: st
     is_app = bool(isinstance(cloud, dict) and cloud.get("enabled")) or (artifacts.get("task_brief") or {}).get("app_type") in ("Web 应用", "工具", "SaaS", "CRM")
     schema_type = "SoftwareApplication" if is_app else "WebSite"
     site_url = "https://atoms.local/"
-
-    # Remove a previous SEO block so rebuilds stay idempotent.
-    html = re.sub(re.escape(SEO_START) + r"[\s\S]*?" + re.escape(SEO_END) + r"\n?", "", html)
 
     ld = {
         "@context": "https://schema.org",
