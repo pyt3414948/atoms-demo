@@ -28,6 +28,7 @@ import base64
 import json
 import os
 import shutil
+import stat
 import sys
 import zipfile
 from pathlib import Path
@@ -166,7 +167,9 @@ def zip_function() -> None:
             mode = 0o755 if arcname == "scf_bootstrap" else 0o644
             info = zipfile.ZipInfo(arcname, date_time=FIXED_TIMESTAMP)
             info.create_system = 3  # Unix, so external_attr carries permissions
-            info.external_attr = (mode & 0xFFFF) << 16
+            # Include S_IFREG: strict unzip/validators treat entries without the
+            # regular-file type bits as non-files and reject the package.
+            info.external_attr = ((stat.S_IFREG | mode) & 0xFFFF) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, path.read_bytes())
 
@@ -177,9 +180,14 @@ def verify_zip() -> None:
         if sorted(names) != sorted(FILES):
             raise SystemExit(f"zip 内容不符合预期：{names}")
         info = archive.getinfo("scf_bootstrap")
-        mode = (info.external_attr >> 16) & 0o777
+        full_mode = (info.external_attr >> 16) & 0xFFFF
+        mode = full_mode & 0o777
         if mode != 0o755:
             raise SystemExit(f"zip 内 scf_bootstrap 权限异常：{oct(mode)}")
+        for item in archive.infolist():
+            item_mode = (item.external_attr >> 16) & 0xFFFF
+            if not stat.S_ISREG(item_mode):
+                raise SystemExit(f"zip 条目缺少普通文件类型位：{item.filename} ({oct(item_mode)})")
         bootstrap = archive.read("scf_bootstrap")
         if b"\r" in bootstrap or not bootstrap.startswith(b"#!/bin/bash\n"):
             raise SystemExit("zip 内 scf_bootstrap 行尾或 shebang 不正确")
