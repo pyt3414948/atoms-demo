@@ -4,7 +4,7 @@
 
 > **为什么是 Node.js 24**：新建的 CloudBase 环境使用 **云函数 V2**，官方只支持 **Node.js 24**（`Nodejs24.11` / `Nodejs24.14`），不再支持 Python 等运行时；所以本包不再使用 Python，而是复用 `cloudflare/atlas-crm/src/worker.js` 这份纯 JS 运行时（WebCrypto SHA-256/PBKDF2、Fetch API 访问 Turso）。
 >
-> **当前状态**：新包已构建并在本机用 `dist/atlas-crm/` + 真实 Turso 跑通接口冒烟与浏览器端到端；**尚未部署到 CloudBase 云端**（需要你先注册腾讯云账号、实名认证并创建体验版环境）。**之前生成的 Python 版 zip 已作废，请改用当前 `dist/atlas-crm-cloudbase.zip`（约 52 KB）。**
+> **当前状态（2026-12-30）**：已部署到用户的 **CloudBase 云函数 V2 免费体验版环境**。云函数 `/healthz` 返回 `{"ok":true,"service":"atlas-crm","runtime":"cloudbase","database":"turso"}`，用户已通过云端默认地址完成登录与数据写入并反馈成功。本机也用 `dist/atlas-crm/` + 真实 Turso 跑通接口冒烟与浏览器端到端。**之前生成的 Python 版 zip 和硬编码 V1 绝对路径的旧 zip 均已作废，当前 `dist/atlas-crm-cloudbase.zip`（约 52 KB）为修复后的 V2 版本。**
 
 ## 目录
 
@@ -116,8 +116,9 @@ tcb fn deploy atlas-crm --force --deployMode cos --config-file <本地配置路�
 ## 本地验证记录（已完成，非云端部署）
 
 - 构建：`py -3.11 cloudbase/atlas-crm/build.py` 生成 `dist/atlas-crm/`（`package.json`、`scf_bootstrap`、`server.mjs`、`worker.mjs`）与 `dist/atlas-crm-cloudbase.zip`（52,502 字节）；zip 内 `scf_bootstrap` 权限 `0755`、LF 行尾、shebang `#!/bin/bash`，按云函数 V2 方式通过 `command -v node` 解析 PATH 中的 `node` 启动 `server.mjs`（找不到时回退探测 `/var/lang/node*/bin/node`），不含 `.secrets` / `__pycache__` / `.pyc`。
-- **首次云端上传后的启动报错与修复（2026-12-30）**：上传旧启动脚本后云端返回 `INSTANCE_BOOT_FAILED ... ./scf_bootstrap: line 6: /var/lang/node24/bin/node: No such file or directory`（exit status 127）。原因是旧脚本硬编码了云函数 V1 文档里的绝对路径 `/var/lang/node24/bin/node`，但云函数 V2 运行环境不提供该路径；CloudBase 云函数 V2 官方示例的 `scf_bootstrap` 写法是 `exec node index.js`（使用运行时 PATH 中的 `node`）。现已改为 V2 方式并保留 `/var/lang/node*/bin/node` 回退探测，需重新上传修复后的 zip。云端是否成功启动仍需重新上传后验证。
-- 本地启动同一份 `dist/atlas-crm/server.mjs`（`HOST=127.0.0.1 PORT=8793`，连接真实 Turso）：使用本机临时便携 Node.js **22.24**（没有 Node.js 24；用到的 `node:http`、`fetch`、`Request`/`Response`、`crypto.subtle`、`atob/btoa` 在 Node 22 与 24 均可用，**Node.js 24 云端仍需上线实测**）。
+- **首次云端上传后的启动报错与修复（2026-12-30）**：上传旧启动脚本后云端返回 `INSTANCE_BOOT_FAILED ... ./scf_bootstrap: line 6: /var/lang/node24/bin/node: No such file or directory`（exit status 127）。原因是旧脚本硬编码了云函数 V1 文档里的绝对路径 `/var/lang/node24/bin/node`，但云函数 V2 运行环境不提供该路径；CloudBase 云函数 V2 官方示例的 `scf_bootstrap` 写法是 `exec node index.js`（使用运行时 PATH 中的 `node`）。现已改为 V2 方式并保留 `/var/lang/node*/bin/node` 回退探测；重新上传修复后的 zip 后，云端 `/healthz` 返回 `{"ok":true,"service":"atlas-crm","runtime":"cloudbase","database":"turso"}`，用户完成注册/登录、写入数据并确认成功。
+- 本地启动同一份 `dist/atlas-crm/server.mjs`（`HOST=127.0.0.1 PORT=8793`，连接真实 Turso）：使用本机临时便携 Node.js **22.24**（没有本地 Node.js 24；用到的 `node:http`、`fetch`、`Request`/`Response`、`crypto.subtle`、`atob/btoa` 在 Node 22 与 24 均可用）。**云端 Node.js 24 运行时已由用户实际上传部署验证**：`/healthz` 成功返回，并完成登录与写入。
+- 新的 `scf_bootstrap` 已在本机用 Git Bash + 便携 Node 实际执行验证（通过 PATH 找到 `node`，`/healthz` 返回 `runtime: "cloudbase"`、`database: "turso"`）。
 - 接口冒烟 `node cloudbase/atlas-crm/test-smoke.mjs`（`ATLAS_TEST_BASE_URL=http://127.0.0.1:8793`，真实 Turso）：**102 项通过，0 失败**；结束后所有表清空为 0 行。>2 MB 请求体返回 HTTP 413 `payload_too_large`。
 - 无头 Edge 浏览器端到端（同一本地地址）：注册 → 自动生成 4 条示例线索 → 弹窗新建线索 → 刷新后会话与线索仍在（真实 Turso）→ 通过 `[data-edit]` 修改阶段为「已成交」并改金额 → 退出登录回到登录页 → 控制台零错误，**13 项通过，0 失败**。
 - `py -3.11 -m unittest discover -s tests`：17 组离线测试通过。
