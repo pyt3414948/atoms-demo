@@ -8,7 +8,7 @@ Python 等其他运行时。因此本包复用仓库里同一份纯 JS 运行时
 Inputs (all inside the repo, no credentials):
   * ``cloudflare/atlas-crm/src/worker.js``      shared JS runtime template (markers)
   * ``cloudbase/atlas-crm/server.mjs``          Node.js http adapter
-  * ``cloudbase/atlas-crm/scf_bootstrap``       launcher (/var/lang/node24/bin/node server.mjs)
+  * ``cloudbase/atlas-crm/scf_bootstrap``       launcher (V2 runtime: resolves ``node`` via PATH, then falls back to /var/lang/node*/bin/node)
   * ``cloudbase/atlas-crm/package.json``        ESM package marker (no dependencies)
   * ``render/atlas-crm/atoms_config.json``      published schema
   * ``render/atlas-crm/{index.html,app.js,styles.css,atoms-sdk.js,favicon.svg}``
@@ -191,8 +191,10 @@ def verify_zip() -> None:
         bootstrap = archive.read("scf_bootstrap")
         if b"\r" in bootstrap or not bootstrap.startswith(b"#!/bin/bash\n"):
             raise SystemExit("zip 内 scf_bootstrap 行尾或 shebang 不正确")
-        if b"/var/lang/node24/bin/node" not in bootstrap or b"server.mjs" not in bootstrap:
-            raise SystemExit("zip 内 scf_bootstrap 未使用 Node.js 24 绝对路径启动 server.mjs")
+        if b"exec /var/lang/" in bootstrap:
+            raise SystemExit("zip 内 scf_bootstrap 硬编码了 /var/lang 绝对路径")
+        if b"server.mjs" not in bootstrap or b"node" not in bootstrap:
+            raise SystemExit("zip 内 scf_bootstrap 未使用 node 启动 server.mjs")
         for name in names:
             lower = name.lower()
             if "__pycache__" in lower or lower.endswith((".pyc", ".zip", ".log")) or ".secrets" in lower:
@@ -212,7 +214,7 @@ def main() -> int:
     for path in sorted(p for p in FUNCTION_DIR.rglob("*") if p.is_file()):
         print(f"  {path.relative_to(FUNCTION_DIR).as_posix():<24} {path.stat().st_size:>7,} bytes")
     print(f"zip   {ZIP_PATH.relative_to(REPO)} ({ZIP_PATH.stat().st_size:,} bytes)")
-    print("scf_bootstrap 在 zip 内权限：0755，LF 行尾，启动 /var/lang/node24/bin/node server.mjs")
+    print("scf_bootstrap 在 zip 内权限：0755，LF 行尾；按云函数 V2 方式用 PATH 中的 node 启动 server.mjs（带 /var/lang 回退）")
     return 0
 
 

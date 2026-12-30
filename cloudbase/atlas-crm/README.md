@@ -11,7 +11,7 @@
 ```
 cloudbase/atlas-crm/
 ├─ server.mjs                 # Node.js 入口：node:http 监听 0.0.0.0:9000，转成 Fetch Request 调 worker.fetch
-├─ scf_bootstrap              # 启动脚本（#!/bin/bash、LF、exec /var/lang/node24/bin/node server.mjs）
+├─ scf_bootstrap              # 启动脚本（#!/bin/bash、LF；按云函数 V2 方式用 PATH 中的 node 启动 server.mjs，带 /var/lang 回退探测）
 ├─ package.json               # ESM 标记（无任何 npm 依赖）
 ├─ build.py                   # 生成 dist/atlas-crm/ 与 dist/atlas-crm-cloudbase.zip（dist/ 已被 .gitignore 忽略）
 ├─ deploy.py                  # 可选 CLI 部署脚本（仅 Linux / macOS / WSL 使用）
@@ -41,7 +41,7 @@ dist/atlas-crm-cloudbase.zip       # 可直接上传控制台的压缩包（约 
 | 云运行时 | `/api/atoms?p=<runtime path>`，与 Vercel / Render / Cloudflare 版的认证、集合 CRUD、事件、API Key、模拟支付一致 |
 | 数据库 | 真实 Turso（`libsql://` 自动转为 `https://`，走 SQL-over-HTTP `/v2/pipeline`），首次调用自动建 8 张表 |
 | 凭证 | 只从云函数环境变量 `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` 读取，不写进代码、配置、zip 或仓库；`build.py` 在打包前会扫描是否误嵌入凭证 |
-| 入口 | `scf_bootstrap` 使用 Node.js 24 绝对路径 `/var/lang/node24/bin/node server.mjs`，设置 `HOST=0.0.0.0`、`PORT=9000`；`server.mjs` 只使用 Node 内置模块 `node:http`，**没有任何 npm 依赖**，无需安装依赖 |
+| 入口 | `scf_bootstrap` 按云函数 V2 官方示例通过 PATH 中的 `node` 启动 `server.mjs`（`command -v node`；找不到时再回退探测 `/var/lang/node*/bin/node`），不硬编码 V1 的 `/var/lang/node24/bin/node`；设置 `HOST=0.0.0.0`、`PORT=9000`；`server.mjs` 只使用 Node 内置模块 `node:http`，**没有任何 npm 依赖**，无需安装依赖 |
 | 健康检查 | `GET /healthz` 不访问 Turso，返回 `{"ok":true,"service":"atlas-crm","runtime":"cloudbase","database":"turso"}` |
 
 云端仍不提供对象存储（`/storage` 返回 HTTP 501 `storage_remote_unsupported`），支付为模拟；业务数据（用户、会话、线索等）全部在真实 Turso。
@@ -70,7 +70,7 @@ cd D:\project\metaGpt\atoms-demo
 py -3.11 cloudbase\atlas-crm\build.py
 ```
 
-产物为 `cloudbase\atlas-crm\dist\atlas-crm-cloudbase.zip`（约 52 KB，根目录直接是 `scf_bootstrap`、`package.json`、`server.mjs`、`worker.mjs` 四个文件，没有嵌套父目录；`scf_bootstrap` 在 zip 内权限 0755、LF 行尾）。修改 `render/atlas-crm/` 的页面或 `cloudflare/atlas-crm/src/worker.js` 后，需要重新运行 `build.py` 再上传。构建只需本机 Python 3.11，**不需要本机安装 Node.js**。
+产物为 `cloudbase\atlas-crm\dist\atlas-crm-cloudbase.zip`（约 52 KB，根目录直接是 `scf_bootstrap`、`package.json`、`server.mjs`、`worker.mjs` 四个文件，没有嵌套父目录；`scf_bootstrap` 在 zip 内权限 0755、LF 行尾，使用 V2 运行时 PATH 中的 `node` 启动）。修改 `render/atlas-crm/` 的页面或 `cloudflare/atlas-crm/src/worker.js` 后，需要重新运行 `build.py` 再上传。构建只需本机 Python 3.11，**不需要本机安装 Node.js**。
 
 ### 3. 在控制台创建 / 上传云函数
 
@@ -115,7 +115,8 @@ tcb fn deploy atlas-crm --force --deployMode cos --config-file <本地配置路�
 
 ## 本地验证记录（已完成，非云端部署）
 
-- 构建：`py -3.11 cloudbase/atlas-crm/build.py` 生成 `dist/atlas-crm/`（`package.json`、`scf_bootstrap`、`server.mjs`、`worker.mjs`）与 `dist/atlas-crm-cloudbase.zip`（52,105 字节）；zip 内 `scf_bootstrap` 权限 `0755`、LF 行尾、shebang `#!/bin/bash`，启动 `/var/lang/node24/bin/node server.mjs`，不含 `.secrets` / `__pycache__` / `.pyc`。
+- 构建：`py -3.11 cloudbase/atlas-crm/build.py` 生成 `dist/atlas-crm/`（`package.json`、`scf_bootstrap`、`server.mjs`、`worker.mjs`）与 `dist/atlas-crm-cloudbase.zip`（52,502 字节）；zip 内 `scf_bootstrap` 权限 `0755`、LF 行尾、shebang `#!/bin/bash`，按云函数 V2 方式通过 `command -v node` 解析 PATH 中的 `node` 启动 `server.mjs`（找不到时回退探测 `/var/lang/node*/bin/node`），不含 `.secrets` / `__pycache__` / `.pyc`。
+- **首次云端上传后的启动报错与修复（2026-12-30）**：上传旧启动脚本后云端返回 `INSTANCE_BOOT_FAILED ... ./scf_bootstrap: line 6: /var/lang/node24/bin/node: No such file or directory`（exit status 127）。原因是旧脚本硬编码了云函数 V1 文档里的绝对路径 `/var/lang/node24/bin/node`，但云函数 V2 运行环境不提供该路径；CloudBase 云函数 V2 官方示例的 `scf_bootstrap` 写法是 `exec node index.js`（使用运行时 PATH 中的 `node`）。现已改为 V2 方式并保留 `/var/lang/node*/bin/node` 回退探测，需重新上传修复后的 zip。云端是否成功启动仍需重新上传后验证。
 - 本地启动同一份 `dist/atlas-crm/server.mjs`（`HOST=127.0.0.1 PORT=8793`，连接真实 Turso）：使用本机临时便携 Node.js **22.24**（没有 Node.js 24；用到的 `node:http`、`fetch`、`Request`/`Response`、`crypto.subtle`、`atob/btoa` 在 Node 22 与 24 均可用，**Node.js 24 云端仍需上线实测**）。
 - 接口冒烟 `node cloudbase/atlas-crm/test-smoke.mjs`（`ATLAS_TEST_BASE_URL=http://127.0.0.1:8793`，真实 Turso）：**102 项通过，0 失败**；结束后所有表清空为 0 行。>2 MB 请求体返回 HTTP 413 `payload_too_large`。
 - 无头 Edge 浏览器端到端（同一本地地址）：注册 → 自动生成 4 条示例线索 → 弹窗新建线索 → 刷新后会话与线索仍在（真实 Turso）→ 通过 `[data-edit]` 修改阶段为「已成交」并改金额 → 退出登录回到登录页 → 控制台零错误，**13 项通过，0 失败**。

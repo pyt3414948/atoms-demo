@@ -3,4 +3,26 @@ cd "$(dirname "$0")" || exit 1
 export HOST=0.0.0.0
 export PORT=9000
 export NODE_ENV=production
-exec /var/lang/node24/bin/node server.mjs
+
+# CloudBase 云函数 V2 官方示例通过 PATH 中的 node 启动（exec node app.js）。
+# 不硬编码 V1 的 /var/lang 绝对路径，避免 V2 镜像里不存在该路径；找不到时再回退探测。
+NODE_BIN="$(command -v node 2>/dev/null || true)"
+if [ -z "$NODE_BIN" ]; then
+  for candidate in \
+    /var/lang/node26/bin/node \
+    /var/lang/node24/bin/node \
+    /var/lang/node22/bin/node \
+    /var/lang/node20/bin/node \
+    /var/lang/node18/bin/node \
+    /var/lang/node16/bin/node; do
+    if [ -x "$candidate" ]; then
+      NODE_BIN="$candidate"
+      break
+    fi
+  done
+fi
+if [ -z "$NODE_BIN" ]; then
+  echo "atlas-crm: node executable not found in PATH or /var/lang (PATH=$PATH)" >&2
+  exit 127
+fi
+exec "$NODE_BIN" server.mjs
