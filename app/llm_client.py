@@ -125,7 +125,7 @@ def stream_chat(
     max_tokens: int | None = None,
     temperature: float | None = None,
     json_mode: bool = True,
-    timeout: int = 300,
+    timeout: int = 600,
     on_delta=None,
     should_cancel=None,
 ) -> tuple[str, str | None]:

@@ -291,7 +291,7 @@ async function consumeSseLines(lines, state, shouldCancel) {
  * sanitized error messages, cancellation and timeout handling).
  */
 export async function streamChat(settings, messages, options = {}) {
-  const { maxTokens = null, temperature = null, jsonMode = true, timeout = 300, onDelta = null, shouldCancel = null } = options;
+  const { maxTokens = null, temperature = null, jsonMode = true, timeout = 600, onDelta = null, shouldCancel = null } = options;
   settings = settings && typeof settings === "object" ? settings : {};
   const endpoint = chatEndpoint(settings.base_url || "");
   const payload = {
@@ -313,7 +313,7 @@ export async function streamChat(settings, messages, options = {}) {
     } catch (_error) {
       /* already aborted */
     }
-  }, Math.max(1, Number(timeout) || 300) * 1000);
+  }, Math.max(1, Number(timeout) || 600) * 1000);
   if (timer && typeof timer.unref === "function") timer.unref();
 
   let response = null;
